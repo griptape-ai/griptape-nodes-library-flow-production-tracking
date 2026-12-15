@@ -1,15 +1,14 @@
 [project]
 name = "flow_production_tracking"
 version = "0.1.0"
-description = "Griptape Nodes for Flow Production Tracking"
+description = "Griptape Nodes for Flow Production Tracking (formerly ShotGrid): the shotgun_api3 API as six nodes, plus Flow Report"
 authors = [
     {name = "Jason Schleifer", email = "jason@griptape.ai"}
 ]
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
-    "httpx",
-    "Pillow",
+    "shotgun-api3",
 ]
 
 [tool.uv.sources]
@@ -23,12 +22,14 @@ build-backend = "hatchling.build"
 packages = ["flow_production_tracking"]
 
 [dependency-groups]
-dev = ["pyright>=1.1.396", "pytest-asyncio>=0.21.0", "ruff>=0.8.0", "pytest", "mdformat>=0.7.22", "typos>=1.30.2", "griptape-nodes-engine>=0.105.0"]
+dev = ["pyright>=1.1.396", "pytest-asyncio>=0.21.0", "ruff>=0.8.0", "pytest", "mdformat>=0.7.22", "typos>=1.30.2", "griptape-nodes-engine>=0.115.0", "pillow"]
 test = ["pytest>=8.3.5"]
 
 [tool.ruff]
 line-length = 120
 target-version = "py312"
+# Workflow files are written by the engine (make build-workflows); edit scripts/build_workflows.py instead.
+extend-exclude = ["flow_production_tracking/workflows"]
 
 [tool.ruff.lint]
 select = [
@@ -58,13 +59,16 @@ exclude = [".venv", "**/.venv"]
 
 [tool.pytest.ini_options]
 pythonpath = ["flow_production_tracking"]
+testpaths = ["tests"]
+markers = ["live: talks to a real Flow Production Tracking site (make test-live); writes only in FLOW_TEST_PROJECT"]
+addopts = "-m 'not live'"
 
 [tool.pyright]
 extraPaths = ["flow_production_tracking"]
 venvPath = "."
 venv = ".venv"
 include = ["."]
-exclude = [".venv", "**/node_modules", "**/__pycache__", "**/.*", "templates"]
+exclude = [".venv", "**/node_modules", "**/__pycache__", "**/.*", "flow_production_tracking/workflows"]
 pythonVersion = "3.12"
 reportIncompatibleMethodOverride = false
 reportMissingImports = false

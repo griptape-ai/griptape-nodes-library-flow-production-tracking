@@ -1,0 +1,114 @@
+<!doctype html><meta charset="utf-8"><body><div id="m"></div><pre id="out"></pre>
+<script type="module">
+import FilterBuilder, { normalize, parseFtrack, toFtrack } from "./FilterBuilder.js";
+const out=[]; const ok=(name,cond,extra='')=>out.push(`${cond?'PASS':'FAIL'} ${name} ${extra}`);
+const fields=[{code:'sg_status_list',type:'status_list',values:['ip','fin']},{code:'sg_cut_in',type:'number'},{code:'created_at',type:'date_time'},{code:'entity',type:'entity',link_types:['Shot','Asset']}];
+let last=null; const props={value:[['sg_status_list','is','ip']],ui_options:{fields},onChange:v=>{last=v;}};
+const m=document.getElementById('m'); const h=FilterBuilder(m,props);
+ok('renders one row', m.querySelectorAll('.gfb-row').length===1);
+ok('single filter accepted', normalize(['code','is','SH010']).length===1);
+ok('junk ignored', normalize([['a','b'],5,['x','is',1]]).length===1);
+// add a filter
+[...m.querySelectorAll('.gfb-foot button')].find(b=>b.textContent==='+ filter').click();
+ok('add emits 2 filters', last && last.length===2, JSON.stringify(last));
+// change field of row 2 to sg_cut_in and op to between
+let row=m.querySelectorAll('.gfb-row')[1]; let fi=row.querySelector('input'); fi.value='sg_cut_in'; fi.dispatchEvent(new Event('change'));
+ok('field change keeps a valid op', last[1][0]==='sg_cut_in' && last[1][1]==='is', JSON.stringify(last[1]));
+row=m.querySelectorAll('.gfb-row')[1]; let op=row.querySelector('select'); op.value='between'; op.dispatchEvent(new Event('change'));
+row=m.querySelectorAll('.gfb-row')[1]; let ins=row.querySelectorAll('.gfb-pair input'); ins[0].value='1001'; ins[0].dispatchEvent(new Event('blur'));
+row=m.querySelectorAll('.gfb-row')[1]; ins=row.querySelectorAll('.gfb-pair input'); ins[1].value='1100'; ins[1].dispatchEvent(new Event('blur'));
+ok('between gives [n, n] numbers', JSON.stringify(last[1])==='["sg_cut_in","between",[1001,1100]]', JSON.stringify(last[1]));
+// status value select
+row=m.querySelectorAll('.gfb-row')[0]; let vs=row.querySelectorAll('select')[1]; vs.value='fin'; vs.dispatchEvent(new Event('change'));
+ok('status dropdown sets value', last[0][2]==='fin');
+// in_last
+h.update({...props,value:[['created_at','is',null]]}); row=m.querySelector('.gfb-row'); op=row.querySelector('select'); op.value='in_last'; op.dispatchEvent(new Event('change'));
+ok('in_last defaults to [1, DAY]', JSON.stringify(last[0][2])==='[1,"DAY"]', JSON.stringify(last[0]));
+// entity Type:id parse
+h.update({...props,value:[['entity','is',null]]}); row=m.querySelector('.gfb-row'); let vi=row.querySelectorAll('input')[1]; vi.value='Shot:1162'; vi.dispatchEvent(new Event('blur'));
+ok('Type:id becomes an entity dict', JSON.stringify(last[0][2])==='{"type":"Shot","id":1162}', JSON.stringify(last[0][2]));
+// in list
+row=m.querySelector('.gfb-row'); op=row.querySelector('select'); op.value='type_is'; op.dispatchEvent(new Event('change'));
+row=m.querySelector('.gfb-row'); ok('type_is offers link types', row.querySelectorAll('select')[1]?.options.length===3 && last[0][2]===null, row.querySelectorAll('select')[1]?.options.length);
+// wired: read-only, no add
+h.update({...props,value:[['sg_status_list','in',['ip','fin']]],ui_options:{fields,wired:true}});
+ok('wired rows are disabled', [...m.querySelectorAll('.gfb-row input, .gfb-row select')].every(e=>e.disabled));
+ok('wired has no + filter', ![...m.querySelectorAll('.gfb-foot button')].some(b=>b.textContent==='+ filter'));
+ok('wired banner', m.querySelector('.gfb-banner')?.textContent==='1 filters from a wire');
+// raw editing
+h.update({...props,value:[],ui_options:{fields}});
+[...m.querySelectorAll('.gfb-foot button')].find(b=>b.textContent.includes('list')).click();
+let ta=m.querySelector('textarea'); ta.value='[["code","starts_with","SH0"]]'; ta.dispatchEvent(new Event('blur'));
+ok('raw list parsed', JSON.stringify(last)==='[["code","starts_with","SH0"]]');
+ta=m.querySelector('textarea'); ta.value='[["code"]]'; ta.dispatchEvent(new Event('blur'));
+ok('bad raw shows error', m.querySelector('.gfb-msg')?.textContent.includes('[field, operator, value]'));
+// echo doesn't re-render
+[...m.querySelectorAll('.gfb-foot button')].find(b=>b.textContent==='rows').click();
+const before=m.querySelector('.gfb-row'); h.update({...props,value:[['code','starts_with','SH0']],ui_options:{fields}});
+ok('echo keeps DOM (focus safe)', m.querySelector('.gfb-row')===before);
+h.cleanup(); ok('cleanup removes', !m.querySelector('.gfb') && !m._instance);
+// ---- ftrack format ----
+ok('ft parse and', JSON.stringify(parseFtrack('status.name is "In Progress" and parent.name is "SEQ010"'))==='[["status.name","is","In Progress"],["parent.name","is","SEQ010"]]');
+ok('ft parse in + number', JSON.stringify(parseFtrack('custom_attributes.fstart > 1000 and name in ("SH010", "SH020")'))==='[["custom_attributes.fstart",">",1000],["name","in",["SH010","SH020"]]]');
+ok('ft or stays text', parseFtrack('name is "a" or name is "b"')===null);
+ok('ft any stays text', parseFtrack('assets any (name is "chair")')===null);
+ok('ft quotes inside', JSON.stringify(parseFtrack('name is "a and b"'))==='[["name","is","a and b"]]');
+ok('ft round trip', toFtrack(parseFtrack('status.name is "In Progress" and name like "SH0%"'))==='status.name is "In Progress" and name like "SH0%"');
+ok('ft relation by id', toFtrack([['parent','is',{type:'Sequence',id:'abc'}]])==='parent.id is "abc"');
+const ff=[{code:'name',type:'string'},{code:'status.name',type:'status',values:['Not started','In Progress','Approved']},{code:'custom_attributes.fstart',type:'integer'}];
+let lastF=null; const pf={value:'status.name is "In Progress"',ui_options:{fields:ff,format:'ftrack'},onChange:v=>{lastF=v;}};
+const m2=document.createElement('div'); document.body.append(m2); const h2=FilterBuilder(m2,pf);
+ok('ft renders a row', m2.querySelectorAll('.gfb-row').length===1);
+ok('ft status is a dropdown', m2.querySelector('.gfb-row').querySelectorAll('select').length===2);
+ok('ft empty row stays out of the query', (()=>{[...m2.querySelectorAll('.gfb-foot button')].find(b=>b.textContent==='+ filter').click(); return true;})() && lastF==='status.name is "In Progress"', lastF);
+let r2=m2.querySelectorAll('.gfb-row')[1]; let f2=r2.querySelector('input'); f2.value='custom_attributes.fstart'; f2.dispatchEvent(new Event('change'));
+r2=m2.querySelectorAll('.gfb-row')[1]; let o2=r2.querySelector('select'); o2.value='>'; o2.dispatchEvent(new Event('change'));
+r2=m2.querySelectorAll('.gfb-row')[1]; let v2=r2.querySelectorAll('input')[1]; v2.value='1001'; v2.dispatchEvent(new Event('blur'));
+ok('ft emits an expression', lastF==='status.name is "In Progress" and custom_attributes.fstart > 1001', lastF);
+h2.update({...pf,value:'name is "a" or name is "b"'});
+ok('ft or opens text view', !!m2.querySelector('textarea') && m2.querySelector('textarea').value==='name is "a" or name is "b"');
+ok('ft or says why', [...m2.querySelectorAll('.gfb-banner')].some(b=>b.textContent.includes('edit it as text')));
+let ta2=m2.querySelector('textarea'); ta2.value='name like "SH%"'; ta2.dispatchEvent(new Event('blur'));
+ok('ft text back to rows-capable', lastF==='name like "SH%"' && !![...m2.querySelectorAll('.gfb-foot button')].find(b=>b.textContent==='rows'));
+// ---- operators from ui_options ----
+const m3=document.createElement('div'); document.body.append(m3);
+const opsTable={status_list:['is','in'],number:['less_than']};
+const h3=FilterBuilder(m3,{value:[['sg_status_list','is','ip']],ui_options:{fields,operators:opsTable},onChange:()=>{}});
+let opts3=[...m3.querySelector('.gfb-row select').options].map(o=>o.value);
+ok('operators come from ui_options', JSON.stringify(opts3)==='["is","in"]', JSON.stringify(opts3));
+h3.update({value:[['sg_cut_in','less_than',5]],ui_options:{fields,operators:opsTable},onChange:()=>{}});
+opts3=[...m3.querySelector('.gfb-row select').options].map(o=>o.value);
+ok('operators per data type', JSON.stringify(opts3)==='["less_than"]', JSON.stringify(opts3));
+h3.update({value:[['created_at','is',null]],ui_options:{fields,operators:opsTable},onChange:()=>{}});
+opts3=[...m3.querySelector('.gfb-row select').options].map(o=>o.value);
+ok('built-in operators are the fallback', opts3.includes('in_last') && opts3.length===12, JSON.stringify(opts3));
+const fieldsBefore=m3.querySelectorAll('datalist option').length;
+// ---- ui_options-only change with an equal value re-renders (the spike's resend path) ----
+const val3=[['created_at','is',null]];
+const rowBefore=m3.querySelector('.gfb-row');
+h3.update({value:JSON.parse(JSON.stringify(val3)),ui_options:{fields:[...fields,{code:'sg_cut_out',type:'number'}],operators:opsTable,loaded:'Shot · 5 fields'},onChange:()=>{}});
+ok('new ui_options with equal value re-render', m3.querySelector('.gfb-row')!==rowBefore && m3.querySelectorAll('datalist option').length===fieldsBefore+1 && m3.querySelector('.gfb-foot .sp').textContent==='Shot · 5 fields');
+// ---- same value and same ui_options: no re-render ----
+const rowSame=m3.querySelector('.gfb-row');
+h3.update({value:JSON.parse(JSON.stringify(val3)),ui_options:{fields:[...fields,{code:'sg_cut_out',type:'number'}],operators:opsTable,loaded:'Shot · 5 fields'},onChange:()=>{}});
+ok('same value and ui_options keep DOM', m3.querySelector('.gfb-row')===rowSame);
+h3.cleanup();
+// ftrack takes its operators from ui_options too
+const m4=document.createElement('div'); document.body.append(m4);
+const h4=FilterBuilder(m4,{value:'status.name is "Approved"',ui_options:{format:'ftrack',fields:ff,operators:{status:['is','is_not']}},onChange:()=>{}});
+const opts4=[...m4.querySelector('.gfb-row select').options].map(o=>o.value);
+ok('ft operators come from ui_options', JSON.stringify(opts4)==='["is","is_not"]', JSON.stringify(opts4));
+h4.cleanup();
+// "*" covers fields with no type: dot paths and unloaded fields
+const m5=document.createElement('div'); document.body.append(m5);
+const h5=FilterBuilder(m5,{value:[['sg_sequence.Sequence.code','is','SEQ010']],ui_options:{fields,operators:{status_list:['is'],'*':['is','contains']}},onChange:()=>{}});
+const opts5=[...m5.querySelector('.gfb-row select').options].map(o=>o.value);
+ok('dot path gets the "*" operators', JSON.stringify(opts5)==='["is","contains"]', JSON.stringify(opts5));
+h5.cleanup();
+const m6=document.createElement('div'); document.body.append(m6);
+const h6=FilterBuilder(m6,{value:'parent.name is "SEQ010"',ui_options:{format:'ftrack',fields:ff,operators:{status:['is'],'*':['is','like']}},onChange:()=>{}});
+const opts6=[...m6.querySelector('.gfb-row select').options].map(o=>o.value);
+ok('ft dot path gets the "*" operators', JSON.stringify(opts6)==='["is","like"]', JSON.stringify(opts6));
+h6.cleanup();
+document.getElementById('out').textContent=out.join('\n');
+</script>

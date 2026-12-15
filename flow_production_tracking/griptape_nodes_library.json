@@ -1,33 +1,35 @@
 {
     "name": "Flow Production Tracking Library",
-    "library_schema_version": "0.10.0",
+    "library_schema_version": "0.14.0",
     "settings": [
         {
-            "description": "Configuration settings for Flow Production Tracking",
+            "description": "Flow Production Tracking site and script key. SHOTGRID_WRITE_PROJECTS (optional) limits writes to these projects, comma separated names or ids.",
             "category": "app_events.on_app_initialization_complete",
             "contents": {
                 "secrets_to_register": {
                     "SHOTGRID_API_KEY": "",
                     "SHOTGRID_SCRIPT_NAME": "",
-                    "SHOTGRID_URL": ""
+                    "SHOTGRID_URL": "",
+                    "SHOTGRID_WRITE_PROJECTS": ""
                 }
             }
         }
     ],
     "metadata": {
         "author": "Griptape",
-        "description": "Collection of nodes for accessing Flow Production Tracking.",
+        "description": "Flow Production Tracking (formerly ShotGrid) through its Python API, shotgun_api3, as six nodes in its own terms: entity types, field codes, sg.find filters, retire and revive, sg.batch. Every write node starts on dry run. Plus Flow Report for HTML dashboards, and seven ready-made workflows.",
         "library_version": "0.2.0",
-        "engine_version": "0.105.0",
+        "engine_version": "0.115.0",
         "tags": [
             "Autodesk",
             "AI",
-            "Flow Production Tracking"
+            "Flow Production Tracking",
+            "ShotGrid",
+            "VFX"
         ],
         "dependencies": {
             "pip_dependencies": [
-                "httpx",
-                "Pillow"
+                "shotgun-api3"
             ]
         }
     },
@@ -43,536 +45,132 @@
     ],
     "nodes": [
         {
-            "class_name": "AutodeskFlowConfiguration",
-            "file_path": "flow_shotgrid_config.py",
+            "class_name": "FlowSession",
+            "file_path": "flow_tracking/session.py",
             "metadata": {
                 "category": "autodesk",
-                "group": "configuration",
-                "description": "Configure Autodesk Flow Production Tracking connection settings including URL, API key, and optional user credentials.",
-                "display_name": "Autodesk Flow Configuration",
-                "icon": "Settings",
+                "group": "session",
+                "description": "Shotgun(url, script_name=, api_key=) from your secrets, and the project every wired node works in. Load entity types reads the site's projects and the project's entity types. Holds the run's write total.",
+                "display_name": "Flow Session",
+                "icon": "plug",
                 "tags": [
                     "autodesk",
                     "flow",
-                    "configuration",
-                    "api"
+                    "session"
                 ]
             }
         },
         {
-            "class_name": "FlowListProjects",
-            "file_path": "flow_list_projects.py",
+            "class_name": "FlowFind",
+            "file_path": "flow_tracking/find.py",
             "metadata": {
                 "category": "autodesk",
-                "group": "projects",
-                "description": "Griptape Node that lists all projects in ShotGrid.",
-                "display_name": "List Projects",
-                "icon": "list",
+                "group": "find",
+                "description": "sg.find (sg.find_one with first only) on one entity type, with sg.find filters, fields, order and limit; or sg.schema_field_read in schema mode.",
+                "display_name": "Flow Find",
+                "icon": "search",
                 "tags": [
                     "autodesk",
                     "flow",
-                    "projects",
-                    "list"
+                    "find"
                 ]
             }
         },
         {
-            "class_name": "FlowCreateProject",
-            "file_path": "flow_create_project.py",
+            "class_name": "FlowCreate",
+            "file_path": "flow_tracking/create.py",
             "metadata": {
                 "category": "autodesk",
-                "group": "projects",
-                "description": "Griptape Node that creates a new project in ShotGrid. Can optionally upload a thumbnail image for the project.",
-                "display_name": "Create Project",
-                "icon": "FolderPlus",
+                "group": "create",
+                "description": "sg.create from data fields. Starts on dry run; execute makes the records, batch outputs sg.batch requests.",
+                "display_name": "Flow Create",
+                "icon": "plus",
                 "tags": [
                     "autodesk",
                     "flow",
-                    "projects",
                     "create"
                 ]
             }
         },
         {
-            "class_name": "FlowUpdateProject",
-            "file_path": "flow_update_project.py",
+            "class_name": "FlowUpdate",
+            "file_path": "flow_tracking/update.py",
             "metadata": {
                 "category": "autodesk",
-                "group": "projects",
-                "description": "Griptape Node that updates project information and thumbnail in ShotGrid. Can update name, code, description, and thumbnail image.",
-                "display_name": "Update Project",
-                "icon": "folder-edit",
+                "group": "update",
+                "description": "sg.update (old -> new shown first), sg.delete (retire) or sg.revive. Multi-entity fields add, remove or set.",
+                "display_name": "Flow Update",
+                "icon": "pencil",
                 "tags": [
                     "autodesk",
                     "flow",
-                    "projects",
                     "update"
                 ]
             }
         },
         {
-            "class_name": "FlowGetProject",
-            "file_path": "flow_get_project.py",
+            "class_name": "FlowBatch",
+            "file_path": "flow_tracking/batch.py",
             "metadata": {
                 "category": "autodesk",
-                "group": "projects",
-                "description": "Griptape Node that retrieves a single project by ID from ShotGrid. Returns complete project data including thumbnail information.",
-                "display_name": "Get Project",
-                "icon": "Folder",
+                "group": "batch",
+                "description": "sg.batch: the create, update and delete requests of nodes set to batch, in one transaction.",
+                "display_name": "Flow Batch",
+                "icon": "layers",
                 "tags": [
                     "autodesk",
                     "flow",
-                    "projects",
-                    "get"
+                    "batch"
                 ]
             }
         },
         {
-            "class_name": "FlowGetProjectInfo",
-            "file_path": "flow_get_project_info.py",
-            "metadata": {
-                "category": "autodesk",
-                "group": "projects",
-                "description": "Griptape Node that retrieves project information with dynamic output parameters for all project attributes.",
-                "display_name": "Get Project Info",
-                "icon": "info",
-                "tags": [
-                    "autodesk",
-                    "flow",
-                    "projects",
-                    "info"
-                ]
-            }
-        },
-        {
-            "class_name": "FlowGetSchemas",
-            "file_path": "flow_get_schemas.py",
-            "metadata": {
-                "category": "autodesk",
-                "description": "Griptape Node that retrieves ShotGrid schema information for entities.",
-                "display_name": "Get Schemas",
-                "icon": "braces",
-                "tags": [
-                    "autodesk",
-                    "flow",
-                    "schema",
-                    "data"
-                ]
-            }
-        },
-        {
-            "class_name": "FlowGetAssetTypes",
-            "file_path": "flow_get_asset_types.py",
-            "metadata": {
-                "category": "autodesk",
-                "group": "assets",
-                "description": "Griptape Node that retrieves available asset types for a specific project.",
-                "display_name": "Get Asset Types",
-                "icon": "list",
-                "tags": [
-                    "autodesk",
-                    "flow",
-                    "assets",
-                    "types"
-                ]
-            }
-        },
-        {
-            "class_name": "FlowGetAssetInfo",
-            "file_path": "flow_get_asset_info.py",
-            "metadata": {
-                "category": "autodesk",
-                "group": "assets",
-                "description": "Griptape Node that retrieves asset information with dynamic output parameters for all asset attributes.",
-                "display_name": "Get Asset Info",
-                "icon": "info",
-                "tags": [
-                    "autodesk",
-                    "flow",
-                    "assets",
-                    "info"
-                ]
-            }
-        },
-        {
-            "class_name": "FlowListAssets",
-            "file_path": "flow_list_assets.py",
-            "metadata": {
-                "category": "autodesk",
-                "group": "assets",
-                "description": "Griptape Node that lists assets in a project with filtering by asset type.",
-                "display_name": "List Assets",
-                "icon": "list",
-                "tags": [
-                    "autodesk",
-                    "flow",
-                    "assets",
-                    "list"
-                ]
-            }
-        },
-        {
-            "class_name": "FlowListEpisodes",
-            "file_path": "flow_list_episodes.py",
-            "metadata": {
-                "category": "autodesk",
-                "group": "episodes",
-                "description": "Griptape Node that lists episodes in a project.",
-                "display_name": "List Episodes",
-                "icon": "film",
-                "tags": [
-                    "autodesk",
-                    "flow",
-                    "episodes",
-                    "list"
-                ]
-            }
-        },
-        {
-            "class_name": "FlowCreateEpisode",
-            "file_path": "flow_create_episode.py",
-            "metadata": {
-                "category": "autodesk",
-                "group": "episodes",
-                "description": "Griptape Node that creates a new episode in a ShotGrid project. Can optionally upload a thumbnail image.",
-                "display_name": "Create Episode",
-                "icon": "film",
-                "tags": [
-                    "autodesk",
-                    "flow",
-                    "episodes",
-                    "create"
-                ]
-            }
-        },
-        {
-            "class_name": "FlowUpdateEpisode",
-            "file_path": "flow_update_episode.py",
-            "metadata": {
-                "category": "autodesk",
-                "group": "episodes",
-                "description": "Griptape Node that updates episode information and thumbnail in ShotGrid. Can update code, description, and thumbnail image.",
-                "display_name": "Update Episode",
-                "icon": "film",
-                "tags": [
-                    "autodesk",
-                    "flow",
-                    "episodes",
-                    "update"
-                ]
-            }
-        },
-        {
-            "class_name": "FlowListShots",
-            "file_path": "flow_list_shots.py",
-            "metadata": {
-                "category": "autodesk",
-                "group": "shots",
-                "description": "Griptape Node that lists shots in a project with optional filtering by sequence and episode.",
-                "display_name": "List Shots",
-                "icon": "camera",
-                "tags": [
-                    "autodesk",
-                    "flow",
-                    "shots",
-                    "list"
-                ]
-            }
-        },
-        {
-            "class_name": "FlowCreateShot",
-            "file_path": "flow_create_shot.py",
-            "metadata": {
-                "category": "autodesk",
-                "group": "shots",
-                "description": "Griptape Node that creates a new shot in a ShotGrid project. Requires project and sequence. Episode is optional if project uses episodes. Can optionally upload a thumbnail image.",
-                "display_name": "Create Shot",
-                "icon": "camera",
-                "tags": [
-                    "autodesk",
-                    "flow",
-                    "shots",
-                    "create"
-                ]
-            }
-        },
-        {
-            "class_name": "FlowUpdateShot",
-            "file_path": "flow_update_shot.py",
-            "metadata": {
-                "category": "autodesk",
-                "group": "shots",
-                "description": "Griptape Node that updates shot information and thumbnail in ShotGrid. Can update code, description, and thumbnail image.",
-                "display_name": "Update Shot",
-                "icon": "camera",
-                "tags": [
-                    "autodesk",
-                    "flow",
-                    "shots",
-                    "update"
-                ]
-            }
-        },
-        {
-            "class_name": "FlowListSequences",
-            "file_path": "flow_list_sequences.py",
-            "metadata": {
-                "category": "autodesk",
-                "group": "sequences",
-                "description": "Griptape Node that lists sequences in a project with optional filtering by episode.",
-                "display_name": "List Sequences",
-                "icon": "list-ordered",
-                "tags": [
-                    "autodesk",
-                    "flow",
-                    "sequences",
-                    "list"
-                ]
-            }
-        },
-        {
-            "class_name": "FlowCreateSequence",
-            "file_path": "flow_create_sequence.py",
-            "metadata": {
-                "category": "autodesk",
-                "group": "sequences",
-                "description": "Griptape Node that creates a new sequence in a ShotGrid project. Requires project. Episode is optional if project uses episodes. Can optionally upload a thumbnail image.",
-                "display_name": "Create Sequence",
-                "icon": "list-ordered",
-                "tags": [
-                    "autodesk",
-                    "flow",
-                    "sequences",
-                    "create"
-                ]
-            }
-        },
-        {
-            "class_name": "FlowUpdateSequence",
-            "file_path": "flow_update_sequence.py",
-            "metadata": {
-                "category": "autodesk",
-                "group": "sequences",
-                "description": "Griptape Node that updates sequence information and thumbnail in ShotGrid. Can update code, description, and thumbnail image.",
-                "display_name": "Update Sequence",
-                "icon": "list-ordered",
-                "tags": [
-                    "autodesk",
-                    "flow",
-                    "sequences",
-                    "update"
-                ]
-            }
-        },
-        {
-            "class_name": "FlowCreateAsset",
-            "file_path": "flow_create_asset.py",
-            "metadata": {
-                "category": "autodesk",
-                "group": "assets",
-                "description": "Griptape Node that creates a new asset in a ShotGrid project.",
-                "display_name": "Create Asset",
-                "icon": "box",
-                "tags": [
-                    "autodesk",
-                    "flow",
-                    "assets",
-                    "create"
-                ]
-            }
-        },
-        {
-            "class_name": "FlowUpdateAsset",
-            "file_path": "flow_update_asset.py",
-            "metadata": {
-                "category": "autodesk",
-                "group": "assets",
-                "description": "Griptape Node that updates asset information in ShotGrid.",
-                "display_name": "Update Asset",
-                "icon": "box",
-                "tags": [
-                    "autodesk",
-                    "flow",
-                    "assets",
-                    "update"
-                ]
-            }
-        },
-        {
-            "class_name": "FlowListTasks",
-            "file_path": "flow_list_tasks.py",
-            "metadata": {
-                "category": "autodesk",
-                "group": "tasks",
-                "description": "Griptape Node that lists tasks for an asset, shot, or project in ShotGrid.",
-                "display_name": "List Tasks",
-                "icon": "clipboard-list",
-                "tags": [
-                    "autodesk",
-                    "flow",
-                    "tasks",
-                    "list"
-                ]
-            }
-        },
-        {
-            "class_name": "FlowCreateTask",
-            "file_path": "flow_create_task.py",
-            "metadata": {
-                "category": "autodesk",
-                "group": "tasks",
-                "description": "Griptape Node that creates a new task in ShotGrid.",
-                "display_name": "Create Task",
-                "icon": "clipboard-plus",
-                "tags": [
-                    "autodesk",
-                    "flow",
-                    "tasks",
-                    "create"
-                ]
-            }
-        },
-        {
-            "class_name": "FlowUpdateTask",
-            "file_path": "flow_update_task.py",
-            "metadata": {
-                "category": "autodesk",
-                "group": "tasks",
-                "description": "Griptape Node that updates task information in ShotGrid.",
-                "display_name": "Update Task",
-                "icon": "clipboard",
-                "tags": [
-                    "autodesk",
-                    "flow",
-                    "tasks",
-                    "update"
-                ]
-            }
-        },
-        {
-            "class_name": "FlowGetTaskStatus",
-            "file_path": "flow_get_task_status.py",
-            "metadata": {
-                "category": "autodesk",
-                "group": "tasks",
-                "description": "Griptape Node that gets task status and information from ShotGrid.",
-                "display_name": "Get Task Status",
-                "icon": "check-circle",
-                "tags": [
-                    "autodesk",
-                    "flow",
-                    "tasks",
-                    "status"
-                ]
-            }
-        },
-        {
-            "class_name": "FlowListUsers",
-            "file_path": "flow_list_users.py",
-            "metadata": {
-                "category": "autodesk",
-                "group": "users",
-                "description": "Griptape Node that lists users in ShotGrid with optional project filtering.",
-                "display_name": "List Users",
-                "icon": "Users",
-                "tags": [
-                    "autodesk",
-                    "flow",
-                    "users",
-                    "list"
-                ]
-            }
-        },
-        {
-            "class_name": "FlowGetEntityInfo",
-            "file_path": "flow_get_entity_info.py",
-            "metadata": {
-                "category": "autodesk",
-                "group": "general",
-                "description": "Griptape Node that gets detailed information about any ShotGrid entity (Asset, Shot, Sequence, Project, Task, User, etc.) by entity type and ID.",
-                "display_name": "Get Entity Info",
-                "icon": "info",
-                "tags": [
-                    "autodesk",
-                    "flow",
-                    "entity",
-                    "info"
-                ]
-            }
-        },
-        {
-            "class_name": "FlowUploadFile",
-            "file_path": "flow_upload_file.py",
+            "class_name": "FlowFiles",
+            "file_path": "flow_tracking/files.py",
             "metadata": {
                 "category": "autodesk",
                 "group": "files",
-                "description": "Griptape Node that uploads files to any ShotGrid entity, creating a version record with the attached file.",
-                "display_name": "Upload File",
+                "description": "sg.upload or sg.upload_thumbnail into a url or image field or as an attachment; sg.download_attachment into the project's outputs.",
+                "display_name": "Flow Files",
                 "icon": "file-up",
                 "tags": [
                     "autodesk",
                     "flow",
-                    "files",
-                    "upload"
+                    "files"
                 ]
             }
         },
         {
-            "class_name": "FlowUpdateVersion",
-            "file_path": "flow_update_version.py",
+            "class_name": "FlowReport",
+            "file_path": "flow_tracking/report.py",
             "metadata": {
                 "category": "autodesk",
-                "group": "files",
-                "description": "Griptape Node that updates version information and thumbnail in ShotGrid. Can update code, description, and thumbnail image.",
-                "display_name": "Update Version",
-                "icon": "file-edit",
+                "group": "report",
+                "description": "Records from Find or Create as one offline HTML dashboard in the project's outputs (reports/<file_name>.html), with status bars by group, a table with embedded thumbnails, the hold list and a short markdown summary. Read-only: never calls Flow Production Tracking.",
+                "display_name": "Flow Report",
+                "icon": "layout-dashboard",
                 "tags": [
                     "autodesk",
                     "flow",
-                    "files",
-                    "version",
-                    "update"
-                ]
-            }
-        },
-        {
-            "class_name": "FlowGetFilePath",
-            "file_path": "flow_get_file_path.py",
-            "metadata": {
-                "category": "autodesk",
-                "group": "files",
-                "description": "Griptape Node that resolves localhost URLs to filesystem paths or downloads remote URLs to local files.",
-                "display_name": "Get File Path",
-                "icon": "file-search",
-                "tags": [
-                    "autodesk",
-                    "flow",
-                    "files",
-                    "path"
-                ]
-            }
-        },
-        {
-            "class_name": "FlowUpdateEntity",
-            "file_path": "flow_update_entity.py",
-            "metadata": {
-                "category": "autodesk",
-                "group": "general",
-                "description": "Griptape Node that updates any ShotGrid entity (Asset, Shot, Sequence, Project, Task, etc.) with provided field data.",
-                "display_name": "Update Entity",
-                "icon": "database",
-                "tags": [
-                    "autodesk",
-                    "flow",
-                    "entity",
-                    "update"
+                    "report",
+                    "dashboard"
                 ]
             }
         }
     ],
+    "widgets": [
+        {
+            "name": "FilterBuilder",
+            "path": "widgets/FilterBuilder/FilterBuilder.js"
+        }
+    ],
     "workflows": [
-        "workflows/templates/autodesk_flow_getting_started.py",
-        "workflows/templates/autodesk_flow_projects.py",
-        "workflows/templates/autodesk_flow_create_assets.py"
+        "workflows/flow_my_day.py",
+        "workflows/flow_morning_status.py",
+        "workflows/flow_publish_render.py",
+        "workflows/flow_dailies_playlist.py",
+        "workflows/flow_shot_setup.py",
+        "workflows/flow_ask_tracker.py",
+        "workflows/flow_client_delivery_intake.py"
     ]
 }

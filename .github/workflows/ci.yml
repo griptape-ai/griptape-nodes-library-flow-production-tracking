@@ -34,3 +34,8 @@ jobs:
 
       - name: Run checks
         run: make check
+
+      # Unit tests against a fake Shotgun, plus the vendored kit's tests. No site or secrets needed.
+      # The FilterBuilder widget tests need Chrome, so they run locally with make test, not here.
+      - name: Run unit tests
+        run: make test/unit

@@ -1,0 +1,353 @@
+<!doctype html>
+<!--
+  Tracker dashboard template (the vendored tracker kit).
+
+  One self-contained page: no CDN, no network, opens from disk or an email attachment.
+  _kit.dashboard.render(data) puts the report's data in the JSON block below; the script at the end draws
+  the page from it. The data contract is in _kit/dashboard/__init__.py.
+
+  Colours: five production states, validated with the dataviz palette checks in both modes (adjacent pairs pass the
+  colour-blind and normal-vision floors). Light-mode magenta and yellow sit under 3:1 contrast, so every state is
+  always named: in the legend, on its chip, and in each chart's table view. Colour never carries meaning alone.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tracker dashboard</title>
+<style>
+  .viz-root {
+    color-scheme: light;
+    --page: #f9f9f7; --surface-1: #fcfcfb; --surface-2: #f3f2ef;
+    --text-primary: #0b0b0b; --text-secondary: #52514e; --text-muted: #898781;
+    --grid: #e1e0d9; --axis: #c3c2b7; --border: rgba(11,11,11,0.10);
+    --good-text: #006300; --bad-text: #b42828;
+    /* the five production states, in stack order: done, active, review, waiting, hold */
+    --st-done: #0ca30c; --st-active: #2a78d6; --st-review: #e87ba4; --st-waiting: #eda100; --st-hold: #d03b3b;
+    --st-other: #898781;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) .viz-root {
+      color-scheme: dark;
+      --page: #0d0d0d; --surface-1: #1a1a19; --surface-2: #232321;
+      --text-primary: #f0efec; --text-secondary: #c3c2b7; --text-muted: #898781;
+      --grid: #2c2c2a; --axis: #383835; --border: rgba(255,255,255,0.10);
+      --good-text: #0ca30c; --bad-text: #e66767;
+      --st-done: #0ca30c; --st-active: #3987e5; --st-review: #d55181; --st-waiting: #c98500; --st-hold: #d03b3b;
+    }
+  }
+  :root[data-theme="dark"] .viz-root {
+    color-scheme: dark;
+    --page: #0d0d0d; --surface-1: #1a1a19; --surface-2: #232321;
+    --text-primary: #f0efec; --text-secondary: #c3c2b7; --text-muted: #898781;
+    --grid: #2c2c2a; --axis: #383835; --border: rgba(255,255,255,0.10);
+    --good-text: #0ca30c; --bad-text: #e66767;
+    --st-done: #0ca30c; --st-active: #3987e5; --st-review: #d55181; --st-waiting: #c98500; --st-hold: #d03b3b;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  .viz-root { background: var(--page); color: var(--text-primary); min-height: 100vh;
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; padding: 28px 32px 48px; }
+  .wrap { max-width: 1180px; margin: 0 auto; }
+  header { display: flex; align-items: flex-start; gap: 16px; margin-bottom: 20px; }
+  header .titles { flex: 1; }
+  h1 { font-size: 22px; font-weight: 600; margin: 0 0 4px; }
+  .subtitle { color: var(--text-secondary); margin: 0; }
+  .meta { color: var(--text-muted); font-size: 12px; margin-top: 6px; }
+  .theme { display: flex; gap: 2px; border: 1px solid var(--border); border-radius: 8px; padding: 2px; }
+  .theme button { border: 0; background: transparent; color: var(--text-secondary); font: inherit; font-size: 12px;
+    padding: 4px 10px; border-radius: 6px; cursor: pointer; }
+  .theme button[aria-pressed="true"] { background: var(--surface-2); color: var(--text-primary); }
+  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px;
+    margin-bottom: 16px; }
+  .card h2 { font-size: 15px; font-weight: 600; margin: 0 0 2px; }
+  .card .note { color: var(--text-secondary); font-size: 13px; margin: 0 0 12px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .tile { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; }
+  .tile .label { color: var(--text-secondary); font-size: 13px; }
+  .tile .value { font-size: 28px; font-weight: 600; margin-top: 2px; }
+  .tile .delta { font-size: 12px; margin-top: 2px; color: var(--text-muted); }
+  .tile .delta.good { color: var(--good-text); } .tile .delta.bad { color: var(--bad-text); }
+  .tile .swatch { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
+  .md p { margin: 0 0 10px; } .md ul { margin: 0 0 10px; padding-left: 20px; } .md li { margin: 2px 0; }
+  .md h3, .md h4 { font-size: 14px; margin: 14px 0 6px; } .md code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+  .md a { color: var(--st-active); }
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; margin: 0 0 12px; font-size: 12px; color: var(--text-secondary); }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .key { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+  .bars { display: grid; grid-template-columns: minmax(90px, 180px) 1fr 48px; gap: 8px 12px; align-items: center; }
+  .bars .lbl { color: var(--text-primary); font-size: 13px; overflow-wrap: anywhere; }
+  .bars .total { color: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; }
+  .track { display: flex; gap: 2px; height: 18px; }
+  .seg { height: 100%; min-width: 3px; position: relative; cursor: default; }
+  /* square at the baseline, 4px rounded at the data end */
+  .seg:last-child { border-radius: 0 4px 4px 0; }
+  .seg:focus-visible { outline: 2px solid var(--text-primary); outline-offset: 2px; }
+  .axisrow { grid-column: 2; display: flex; justify-content: space-between; color: var(--text-muted); font-size: 11px;
+    font-variant-numeric: tabular-nums; border-top: 1px solid var(--axis); padding-top: 4px; }
+  details.tableview { margin-top: 12px; } details.tableview summary { color: var(--text-secondary); font-size: 12px; cursor: pointer; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; font-weight: 600; color: var(--text-secondary); font-size: 12px; padding: 6px 8px;
+    border-bottom: 1px solid var(--axis); cursor: pointer; user-select: none; white-space: nowrap; }
+  th[aria-sort="ascending"]::after { content: " ↑"; } th[aria-sort="descending"]::after { content: " ↓"; }
+  td { padding: 6px 8px; border-bottom: 1px solid var(--grid); vertical-align: middle; }
+  td.num { font-variant-numeric: tabular-nums; text-align: right; } th.num { text-align: right; }
+  td a { color: var(--text-primary); }
+  .thumb { width: 72px; height: 40px; object-fit: cover; border-radius: 4px; background: var(--surface-2); display: block; }
+  .nothumb { width: 72px; height: 40px; border-radius: 4px; background: var(--surface-2); }
+  .chip { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .chip .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+  .chip .icon { font-size: 11px; color: var(--text-secondary); }
+  .items { list-style: none; margin: 0; padding: 0; }
+  .items li { display: flex; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--grid); }
+  .items li:last-child { border-bottom: 0; }
+  .items .body { flex: 1; } .items .title { font-weight: 600; } .items .detail { color: var(--text-secondary); font-size: 13px; }
+  .items .meta { font-size: 12px; margin: 0; }
+  .empty { color: var(--text-muted); font-size: 13px; }
+  #tip { position: fixed; pointer-events: none; background: var(--surface-1); color: var(--text-primary);
+    border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; font-size: 12px; box-shadow: 0 4px 16px rgba(0,0,0,.15);
+    display: none; z-index: 10; }
+  footer { color: var(--text-muted); font-size: 12px; margin-top: 24px; }
+  @media print { .theme { display: none; } .viz-root { padding: 0; } .card, .tile { break-inside: avoid; } }
+</style>
+</head>
+<body>
+<div class="viz-root"><div class="wrap" id="app"></div><div id="tip" role="tooltip"></div></div>
+
+<!-- The report's data. _kit.dashboard.render() replaces the null below with JSON. -->
+<script type="application/json" id="dashboard-data">/*__DASHBOARD_DATA__*/null</script>
+
+<script>
+(function () {
+  "use strict";
+  var data = JSON.parse(document.getElementById("dashboard-data").textContent || "null") || {
+    title: "Tracker dashboard", subtitle: "No data: render this template with _kit.dashboard.render().", sections: []
+  };
+
+  // The five production states. A tracker's own statuses map onto these (the workflow decides the mapping).
+  var STATES = [
+    { key: "done", label: "Done", icon: "✓" },
+    { key: "active", label: "In progress", icon: "▶" },
+    { key: "review", label: "In review", icon: "◆" },
+    { key: "waiting", label: "Waiting", icon: "…" },
+    { key: "hold", label: "On hold", icon: "!" }
+  ];
+  var stateLabels = {};
+  STATES.forEach(function (s) { stateLabels[s.key] = s.label; });
+  (data.state_labels ? Object.keys(data.state_labels) : []).forEach(function (k) { stateLabels[k] = data.state_labels[k]; });
+  function stateColor(key) { return "var(--st-" + (stateLabels[key] && STATES.some(function (s) { return s.key === key; }) ? key : "other") + ")"; }
+  function stateOf(key) { return STATES.filter(function (s) { return s.key === key; })[0] || { key: key, label: key, icon: "" }; }
+
+  function esc(v) {
+    return String(v == null ? "" : v).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+  function safeUrl(u) {
+    var s = String(u || "");
+    return /^(https?:|data:image\/|\.{0,2}\/|[\w.-]+\/)/i.test(s) && !/^javascript:/i.test(s) ? s : "";
+  }
+  function compact(n) {
+    if (typeof n !== "number") return esc(n);
+    var a = Math.abs(n);
+    if (a >= 1e6) return (n / 1e6).toFixed(a >= 1e7 ? 0 : 1).replace(/\.0$/, "") + "M";
+    if (a >= 1e4) return (n / 1e3).toFixed(a >= 1e5 ? 0 : 1).replace(/\.0$/, "") + "K";
+    return n.toLocaleString();
+  }
+
+  // A small Markdown subset for agent-written summaries: headings, paragraphs, lists, bold, italic, code, links.
+  function inline(t) {
+    return esc(t)
+      .replace(/`([^`]+)`/g, "<code>$1</code>")
+      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+      .replace(/(^|[^*])\*([^*]+)\*/g, "$1<em>$2</em>")
+      .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, function (m, label, url) {
+        var u = safeUrl(url.replace(/&amp;/g, "&"));
+        return u ? '<a href="' + esc(u) + '">' + label + "</a>" : label;
+      });
+  }
+  function markdown(src) {
+    var out = [], list = null;
+    String(src || "").split(/\r?\n/).forEach(function (line) {
+      var m;
+      if ((m = line.match(/^\s*[-*]\s+(.*)$/))) { if (!list) { list = []; } list.push("<li>" + inline(m[1]) + "</li>"); return; }
+      if (list) { out.push("<ul>" + list.join("") + "</ul>"); list = null; }
+      if ((m = line.match(/^(#{1,4})\s+(.*)$/))) { var tag = m[1].length < 3 ? "h3" : "h4"; out.push("<" + tag + ">" + inline(m[2]) + "</" + tag + ">"); return; }
+      if (line.trim()) out.push("<p>" + inline(line) + "</p>");
+    });
+    if (list) out.push("<ul>" + list.join("") + "</ul>");
+    return out.join("");
+  }
+
+  function chip(status) {
+    if (!status) return "";
+    var s = typeof status === "string" ? { label: status, state: null } : status;
+    var st = s.state ? stateOf(s.state) : null;
+    var color = s.state ? stateColor(s.state) : "var(--st-other)";
+    return '<span class="chip"><span class="dot" style="background:' + color + '"></span>' +
+      (st && st.icon ? '<span class="icon" aria-hidden="true">' + esc(st.icon) + "</span>" : "") +
+      esc(s.label || (st && stateLabels[st.key]) || "") + "</span>";
+  }
+
+  function cell(col, value) {
+    var kind = col.kind || "text";
+    if (kind === "status") return chip(value);
+    if (kind === "thumbnail") {
+      var u = safeUrl(value);
+      return u ? '<img class="thumb" alt="" loading="lazy" src="' + esc(u) + '">' : '<div class="nothumb"></div>';
+    }
+    if (kind === "link" && value && typeof value === "object") {
+      var href = safeUrl(value.url);
+      return href ? '<a href="' + esc(href) + '">' + esc(value.label || value.url) + "</a>" : esc(value.label);
+    }
+    if (kind === "number") return typeof value === "number" ? value.toLocaleString() : esc(value);
+    if (value && typeof value === "object") return esc(value.name || value.label || value.code || JSON.stringify(value));
+    return esc(value);
+  }
+  function sortKey(col, value) {
+    if (value == null) return "";
+    if (col.kind === "status") return (value.state ? STATES.map(function (s) { return s.key; }).indexOf(value.state) : 9) + ":" + (value.label || "");
+    if (typeof value === "object") return String(value.name || value.label || value.code || "");
+    return value;
+  }
+
+  function tableHtml(columns, rows, id) {
+    var head = columns.map(function (c, i) {
+      return '<th scope="col" data-col="' + i + '"' + (c.kind === "number" ? ' class="num"' : "") + ">" + esc(c.kind === "thumbnail" ? "" : (c.label || c.key)) + "</th>";
+    }).join("");
+    var body = rows.map(function (r) {
+      return "<tr>" + columns.map(function (c) {
+        return '<td' + (c.kind === "number" ? ' class="num"' : "") + ">" + cell(c, r[c.key]) + "</td>";
+      }).join("") + "</tr>";
+    }).join("");
+    return '<table id="' + id + '"><thead><tr>' + head + "</tr></thead><tbody>" + body + "</tbody></table>";
+  }
+
+  function makeSortable(table, columns, rows) {
+    var dir = {};
+    table.querySelectorAll("th").forEach(function (th) {
+      th.setAttribute("tabindex", "0");
+      function sortBy() {
+        var i = +th.dataset.col, col = columns[i], d = dir[i] === "ascending" ? "descending" : "ascending";
+        dir = {}; dir[i] = d;
+        table.querySelectorAll("th").forEach(function (h) { h.removeAttribute("aria-sort"); });
+        th.setAttribute("aria-sort", d);
+        var sorted = rows.slice().sort(function (a, b) {
+          var x = sortKey(col, a[col.key]), y = sortKey(col, b[col.key]);
+          return (x > y ? 1 : x < y ? -1 : 0) * (d === "ascending" ? 1 : -1);
+        });
+        table.tBodies[0].innerHTML = sorted.map(function (r) {
+          return "<tr>" + columns.map(function (c) {
+            return '<td' + (c.kind === "number" ? ' class="num"' : "") + ">" + cell(c, r[c.key]) + "</td>";
+          }).join("") + "</tr>";
+        }).join("");
+      }
+      th.addEventListener("click", sortBy);
+      th.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); sortBy(); } });
+    });
+  }
+
+  // Stacked bars: one row per group (sequence, artist...), segments in the fixed state order, 2px surface gaps.
+  function statusBars(sec, idx) {
+    var rows = sec.rows || [];
+    var present = STATES.filter(function (s) { return rows.some(function (r) { return (r.counts || {})[s.key] > 0; }); });
+    var max = Math.max.apply(null, [1].concat(rows.map(function (r) {
+      return STATES.reduce(function (t, s) { return t + ((r.counts || {})[s.key] || 0); }, 0);
+    })));
+    var legend = '<div class="legend">' + present.map(function (s) {
+      return '<span><i class="key" style="background:' + stateColor(s.key) + '"></i>' + esc(stateLabels[s.key]) + "</span>";
+    }).join("") + "</div>";
+    var bars = rows.map(function (r) {
+      var total = 0;
+      var segs = STATES.map(function (s) {
+        var n = (r.counts || {})[s.key] || 0; total += n;
+        if (!n) return "";
+        return '<span class="seg" tabindex="0" style="width:' + (n / max * 100) + "%;background:" + stateColor(s.key) +
+          '" data-tip="' + esc(r.label + " · " + stateLabels[s.key] + ": " + n) + '" aria-label="' +
+          esc(stateLabels[s.key] + " " + n) + '"></span>';
+      }).join("");
+      return '<div class="lbl">' + esc(r.label) + '</div><div class="track" role="img" aria-label="' +
+        esc(r.label + ": " + STATES.map(function (s) { return stateLabels[s.key] + " " + ((r.counts || {})[s.key] || 0); }).join(", ")) +
+        '">' + segs + '</div><div class="total">' + total + "</div>";
+    }).join("");
+    var axis = '<div></div><div class="axisrow"><span>0</span><span>' + Math.round(max / 2) + "</span><span>" + max + "</span></div><div></div>";
+    var tcols = [{ key: "label", label: sec.group_label || "Group" }].concat(present.map(function (s) {
+      return { key: s.key, label: stateLabels[s.key], kind: "number" };
+    })).concat([{ key: "_total", label: "Total", kind: "number" }]);
+    var trows = rows.map(function (r) {
+      var o = { label: r.label, _total: 0 };
+      present.forEach(function (s) { o[s.key] = (r.counts || {})[s.key] || 0; o._total += o[s.key]; });
+      return o;
+    });
+    return legend + (rows.length ? '<div class="bars">' + bars + axis + "</div>" : '<p class="empty">Nothing to show.</p>') +
+      '<details class="tableview"><summary>Show as a table</summary>' + tableHtml(tcols, trows, "t" + idx) + "</details>";
+  }
+
+  function listItems(sec) {
+    var items = sec.items || [];
+    if (!items.length) return '<p class="empty">' + esc(sec.empty || "Nothing here.") + "</p>";
+    return '<ul class="items">' + items.map(function (it) {
+      var thumb = it.thumbnail ? cell({ kind: "thumbnail" }, it.thumbnail) : "";
+      return "<li>" + thumb + '<div class="body"><div class="title">' + esc(it.title) + "</div>" +
+        (it.detail ? '<div class="detail">' + inline(it.detail) + "</div>" : "") +
+        (it.meta ? '<p class="meta">' + esc(it.meta) + "</p>" : "") + "</div>" + (it.status ? chip(it.status) : "") + "</li>";
+    }).join("") + "</ul>";
+  }
+
+  function render() {
+    var app = document.getElementById("app");
+    var meta = [data.tracker, data.project, data.generated_at ? "generated " + data.generated_at : ""].filter(Boolean).join(" · ");
+    var html = '<header><div class="titles"><h1>' + esc(data.title) + "</h1>" +
+      (data.subtitle ? '<p class="subtitle">' + esc(data.subtitle) + "</p>" : "") +
+      (meta ? '<div class="meta">' + esc(meta) + "</div>" : "") +
+      '</div><div class="theme" role="group" aria-label="Theme">' +
+      '<button data-t="auto">Auto</button><button data-t="light">Light</button><button data-t="dark">Dark</button></div></header>';
+    if (data.tiles && data.tiles.length) {
+      html += '<div class="tiles">' + data.tiles.map(function (t) {
+        var d = t.delta;
+        var dcls = d && d.good === true ? " good" : d && d.good === false ? " bad" : "";
+        return '<div class="tile"><div class="label">' + (t.state ? '<i class="swatch" style="background:' + stateColor(t.state) + '"></i>' : "") +
+          esc(t.label) + '</div><div class="value">' + compact(t.value) + "</div>" +
+          (d ? '<div class="delta' + dcls + '">' + esc(d.text) + "</div>" : t.note ? '<div class="delta">' + esc(t.note) + "</div>" : "") + "</div>";
+      }).join("") + "</div>";
+    }
+    (data.sections || []).forEach(function (sec, i) {
+      html += '<section class="card"><h2>' + esc(sec.title || "") + "</h2>" + (sec.note ? '<p class="note">' + esc(sec.note) + "</p>" : "");
+      if (sec.type === "markdown") html += '<div class="md">' + markdown(sec.text) + "</div>";
+      else if (sec.type === "status_bars") html += statusBars(sec, i);
+      else if (sec.type === "table") html += (sec.rows && sec.rows.length) ? tableHtml(sec.columns || [], sec.rows, "s" + i) : '<p class="empty">' + esc(sec.empty || "No rows.") + "</p>";
+      else if (sec.type === "list") html += listItems(sec);
+      html += "</section>";
+    });
+    if (data.footer) html += "<footer>" + esc(data.footer) + "</footer>";
+    app.innerHTML = html;
+    (data.sections || []).forEach(function (sec, i) {
+      var t = document.getElementById("s" + i);
+      if (t && sec.type === "table") makeSortable(t, sec.columns || [], sec.rows || []);
+    });
+    var stored = null;
+    try { stored = localStorage.getItem("tracker-dashboard-theme"); } catch (e) {}
+    setTheme(stored || "auto");
+    app.querySelectorAll(".theme button").forEach(function (b) { b.addEventListener("click", function () { setTheme(b.dataset.t); }); });
+    var tip = document.getElementById("tip");
+    function show(e) {
+      var el = e.target.closest("[data-tip]"); if (!el) return;
+      tip.textContent = el.getAttribute("data-tip"); tip.style.display = "block";
+      var r = el.getBoundingClientRect();
+      tip.style.left = Math.min(window.innerWidth - tip.offsetWidth - 8, r.left + r.width / 2 - tip.offsetWidth / 2) + "px";
+      tip.style.top = (r.top - tip.offsetHeight - 8) + "px";
+    }
+    function hide() { tip.style.display = "none"; }
+    app.addEventListener("mouseover", show); app.addEventListener("focusin", show);
+    app.addEventListener("mouseout", hide); app.addEventListener("focusout", hide);
+  }
+  function setTheme(t) {
+    if (t === "auto") document.documentElement.removeAttribute("data-theme"); else document.documentElement.setAttribute("data-theme", t);
+    try { localStorage.setItem("tracker-dashboard-theme", t); } catch (e) {}
+    document.querySelectorAll(".theme button").forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.t === t)); });
+  }
+  render();
+})();
+</script>
+</body>
+</html>
