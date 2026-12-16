@@ -256,3 +256,25 @@ def test_text_survives_in_fields_that_are_not_loaded(fake: FakeShotgun, handle: 
     node.execute()
     args = [c for c in fake.calls if c[0] == "create"][0][1]
     assert args[1]["sg_status_list"] == "rev" and args[1]["code"] == "GTN010_0010_comp_v003"
+
+
+@pytest.mark.parametrize("entity_type", ["HumanUser", "Step"])
+def test_site_wide_types_are_refused(fake: FakeShotgun, handle: dict, entity_type: str) -> None:
+    node = create(handle, entity_type)
+    node.set_parameter_value("fields", ["name"])
+    node.set_parameter_value("name", "someone")
+    variant, text = node.execute()
+    assert "would be refused: Refused:" in text and "site-wide" in text
+    node.set_parameter_value("run", "execute")
+    with pytest.raises(ProjectScopeError, match="site-wide, outside the session's project"):
+        node.execute()
+    assert fake.count("create") == 0
+
+
+def test_creating_a_project_is_refused(fake: FakeShotgun, handle: dict) -> None:
+    node = create(handle, "Project", run="execute")
+    node.set_parameter_value("fields", ["name"])
+    node.set_parameter_value("name", "New Show")
+    with pytest.raises(ProjectScopeError, match="a new Project isn't this session's project .* site-wide"):
+        node.execute()
+    assert fake.count("create") == 0

@@ -14,6 +14,7 @@ from flow_tracking._kit.errors import WriteRefused
 from flow_tracking._kit.pending import find_pending, pending_node
 from flow_tracking._kit.run import RunMode
 from flow_tracking.base import FlowNode, Planned
+from flow_tracking.create import has_project_field
 from flow_tracking.labels import LABELS
 from flow_tracking.values import as_list, call_text, parse_json_text, plural
 from griptape_nodes.exe_types.core_types import ParameterList, ParameterMode
@@ -184,26 +185,30 @@ class FlowBatch(FlowNode):
         )
 
     def _check_scope(self, guard: Any, requests: list[dict[str, Any]]) -> None:
-        """Creates: their data's project. Updates and deletes: one sg.find per entity type for the records' project."""
+        """Creates: their data's project. Updates and deletes: one sg.find per entity type for the records' project.
+        Types with no project field are site-wide and refused, except the session's own Project record."""
         guard.check_project()
         by_type: dict[str, list[int]] = {}
         for request in requests:
+            entity_type = request["entity_type"]
             if request["request_type"] == "create":
                 project = request["data"].get("project")
-                if project:
-                    guard.check_project(project)
+                guard.check_record(entity_type, None, project, has_project=self._has_project(entity_type))
             else:
-                by_type.setdefault(request["entity_type"], []).append(request["entity_id"])
+                by_type.setdefault(entity_type, []).append(request["entity_id"])
         if not by_type:
             return
         sg = self.sg()
         for entity_type, ids in by_type.items():
-            rows = sg.find(entity_type, [["id", "in", sorted(set(ids))]], ["project"]) or []
+            has_project = self._has_project(entity_type)
+            rows = sg.find(entity_type, [["id", "in", sorted(set(ids))]], ["project"] if has_project else []) or []
             found = {row["id"]: row for row in rows}
             missing = sorted(set(ids) - set(found))
             if missing:
                 msg = f"No {entity_type} {', '.join(map(str, missing))} (retired, or not visible). Nothing was sent."
                 raise RuntimeError(msg)
             for row in rows:
-                if row.get("project"):
-                    guard.check_project(row["project"])
+                guard.check_record(entity_type, row["id"], row.get("project"), has_project=has_project)
+
+    def _has_project(self, entity_type: str) -> bool:
+        return has_project_field(self.cached_type(entity_type)[0], entity_type)

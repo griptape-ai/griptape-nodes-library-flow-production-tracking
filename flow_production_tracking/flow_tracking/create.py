@@ -50,6 +50,11 @@ def preview_fields(item: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def has_project_field(spec: Any, entity_type: str) -> bool:
+    """Whether records of this type sit in a project. Without one (people, groups, steps...) they're site-wide."""
+    return ("project" in spec.fields) if spec is not None else entity_type not in NO_PROJECT_FIELD
+
+
 def addressees(data: dict[str, Any]) -> list[str]:
     people = []
     for code in ("addressings_to", "addressings_cc"):
@@ -134,7 +139,7 @@ class FlowCreate(DataFieldsNode):
         )
         items = [self.coerce_item(item) for item in items]
         spec = self.spec(entity_type)
-        has_project = ("project" in spec.fields) if spec else entity_type not in NO_PROJECT_FIELD
+        has_project = has_project_field(spec, entity_type)
         session_project = client.project_ref(client.project_of(handle))
         for item in items:
             if has_project and session_project and not item.get("project"):
@@ -156,7 +161,7 @@ class FlowCreate(DataFieldsNode):
         notes = []
         try:
             for item in items:
-                guard.check_project(item.get("project") if has_project else None)
+                guard.check_record(entity_type, None, item.get("project"), has_project=has_project)
         except WriteRefused as e:
             if mode is not RunMode.DRY:
                 raise
@@ -240,6 +245,7 @@ class FlowCreate(DataFieldsNode):
             call="sg.create",
             inputs={"entity_type": entity_type, "items": items, "return_fields": return_fields},
             planned=[make(item) for item in items],
+            reuse_fields=list(dict.fromkeys([*(code for item in items for code in item), *return_fields])),
         )
         entities = [dict(r) for r in result.results]
         self._emit_entities(entities)

@@ -183,3 +183,28 @@ def test_playlist_order_counts_against_max_writes(fake: FakeShotgun, handle: dic
     node.set_parameter_value("max_writes", 4)  # 1 update + 4 sort orders = 5
     with pytest.raises(WriteLimitError):
         node.execute()
+
+
+def test_site_wide_records_are_refused_except_the_sessions_own_project(fake: FakeShotgun, handle: dict) -> None:
+    node = wired(FlowUpdate(name="Flow Update"), handle, entity_type="Project", mode="retire")
+    node.set_parameter_value("entity", "Project:99")
+    variant, text = node.execute()
+    assert "would be refused: Refused: Project 99 isn't this session's project (Demo)" in text
+    assert "site-wide" in text
+    node.set_parameter_value("run", "execute")
+    with pytest.raises(ProjectScopeError, match="Project records are site-wide"):
+        node.execute()
+    assert fake.count("delete") == 0
+    own = wired(FlowUpdate(name="Flow Update 2"), handle, entity_type="Project", mode="retire", run="execute")
+    own.set_parameter_value("entity", "Project:101")
+    variant, text = own.execute()
+    assert variant == "success" and fake.count("delete") == 1
+
+
+def test_records_with_no_project_field_are_refused(fake: FakeShotgun, handle: dict) -> None:
+    user = fake.add("HumanUser", name="ana")
+    node = wired(FlowUpdate(name="Flow Update"), handle, entity_type="HumanUser", mode="retire", run="execute")
+    node.set_parameter_value("entity", user)
+    with pytest.raises(ProjectScopeError, match="HumanUser records are site-wide, outside the session's project"):
+        node.execute()
+    assert fake.count("delete") == 0

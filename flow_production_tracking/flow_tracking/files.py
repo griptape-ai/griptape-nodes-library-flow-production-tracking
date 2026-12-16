@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 import tempfile
 from collections.abc import Mapping
@@ -23,6 +24,7 @@ from flow_tracking._kit.models import FieldKind
 from flow_tracking._kit.pending import is_pending, pending_node, require_real
 from flow_tracking._kit.run import RunMode
 from flow_tracking.base import FlowNode, Planned
+from flow_tracking.create import has_project_field
 from flow_tracking.labels import LABELS
 from flow_tracking.values import call_text, is_entity, label, plural, short, to_entity
 from griptape_nodes.exe_types.core_types import Parameter, ParameterMode
@@ -71,6 +73,21 @@ def local_path(value: Any) -> Path:
     target = Path(tempfile.mkdtemp(prefix="flow-upload-")) / name
     target.write_bytes(data)
     return target
+
+
+def source_key(value: Any, path: Path) -> str:
+    """What re-run memory fingerprints for a wired-in file. A local path stays the path; a URL, artifact or bytes
+    (fetched into a fresh temp dir each run by `local_path`) is its content hash, so a re-run matches."""
+    location = location_of(value)
+    if location.startswith("file://"):
+        location = location[7:]
+    if location and Path(location).expanduser() == path:
+        return str(path)
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return f"sha256:{digest.hexdigest()}"
 
 
 def size_text(path: Path) -> str:
@@ -257,9 +274,12 @@ class FlowFiles(FlowNode):
         notes: list[str] = []
         try:
             guard.check_project()
-            for row in rows.values():
-                if row.get("project"):
-                    guard.check_project(row["project"])
+            for item in items:
+                entity = item["entity"]
+                entity_type = str(entity["type"])
+                row = rows.get((entity_type, entity.get("id"))) or {}
+                has_project = has_project_field(self.cached_type(entity_type)[0], entity_type)
+                guard.check_record(entity_type, entity.get("id"), row.get("project"), has_project=has_project)
         except WriteRefused as e:
             if run is not RunMode.DRY:
                 raise
@@ -332,7 +352,7 @@ class FlowFiles(FlowNode):
             call=method,
             inputs={
                 "items": [
-                    {"entity": {"type": i["entity"]["type"], "id": i["entity"]["id"]}, "file": str(p)}
+                    {"entity": {"type": i["entity"]["type"], "id": i["entity"]["id"]}, "file": source_key(i["file"], p)}
                     for i, p in zip(items, paths, strict=True)
                 ],
                 "field_name": field,

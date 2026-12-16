@@ -53,9 +53,16 @@ def normalise(value: Any) -> Any:
     return str(value)
 
 
-def fingerprint(call: str, inputs: Mapping[str, Any]) -> str:
-    """A stable hash of the call and its normalised inputs. Leave out run settings (run, max writes, write again)."""
-    payload = json.dumps({"call": call, "inputs": normalise(dict(inputs))}, sort_keys=True, separators=(",", ":"))
+def fingerprint(call: str, inputs: Mapping[str, Any], *, scope: Mapping[str, Any] | None = None) -> str:
+    """A stable hash of the call and its normalised inputs. Leave out run settings (run, max writes, write again).
+
+    `scope` is where the writes land (site, Session project): the same inputs on another site or project are new
+    writes, not a re-run.
+    """
+    body: dict[str, Any] = {"call": call, "inputs": normalise(dict(inputs))}
+    if scope is not None:
+        body["scope"] = normalise(dict(scope))
+    payload = json.dumps(body, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 

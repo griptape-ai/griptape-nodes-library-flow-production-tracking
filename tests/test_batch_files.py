@@ -185,3 +185,34 @@ def test_download_a_field_and_attachments_into_outputs(fake: FakeShotgun, handle
     assert "Saved 1 file" in text
     empty = files(handle, fake.add("Version", code="v2", project=DEMO), mode="download", field_name="sg_uploaded_movie")
     assert empty.execute()[0] == "warning"
+
+
+def test_batch_refuses_site_wide_types(fake: FakeShotgun, handle: dict) -> None:
+    user = fake.add("HumanUser", name="ana")
+    for request in (
+        {"request_type": "update", "entity_type": "HumanUser", "entity_id": user["id"], "data": {"name": "bo"}},
+        {"request_type": "delete", "entity_type": "Step", "entity_id": fake.add("Step", code="comp")["id"]},
+        {"request_type": "create", "entity_type": "Department", "data": {"name": "fx"}},
+        {"request_type": "delete", "entity_type": "Project", "entity_id": 99},
+    ):
+        node = batch_node(handle, [request])
+        variant, text = node.execute()
+        assert "would be refused: Refused:" in text and "site-wide" in text
+        node.set_parameter_value("run", "execute")
+        with pytest.raises(ProjectScopeError, match="site-wide"):
+            node.execute()
+    assert fake.count("batch") == 0
+    own = batch_node(
+        handle, [{"request_type": "update", "entity_type": "Project", "entity_id": 101, "data": {"name": "D"}}]
+    )
+    own.set_parameter_value("run", "execute")
+    variant, _ = own.execute()
+    assert variant == "success" and fake.count("batch") == 1
+
+
+def test_upload_to_a_site_wide_record_is_refused(fake: FakeShotgun, handle: dict, movie: Path) -> None:
+    user = fake.add("HumanUser", name="ana")
+    node = files(handle, user, field_name="image", file=str(movie), run="execute")
+    with pytest.raises(ProjectScopeError, match="HumanUser records are site-wide"):
+        node.execute()
+    assert fake.count("upload_thumbnail") == 0

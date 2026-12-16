@@ -19,7 +19,7 @@ from typing import Any
 from flow_tracking import client, schema
 from flow_tracking._kit import record as kit_record
 from flow_tracking._kit.declare import set_trait_choices
-from flow_tracking._kit.errors import KitError
+from flow_tracking._kit.errors import KitError, RerunError
 from flow_tracking._kit.record import ChangeIndex, ChangeRecord, node_key
 from flow_tracking._kit.rerun import Reuse, check_rerun, fingerprint
 from flow_tracking._kit.run import RunMode, WriteGuard, parse_write_projects
@@ -141,6 +141,8 @@ class Planned:
     new: Any = None
     call: Callable[[], Any] | None = None
     result_ids: Callable[[Any], list[Any]] = lambda result: []  # noqa: E731
+    #: How many writes this call counts as against max writes and the run total (an sg.batch counts its requests).
+    weight: int = 1
 
 
 @dataclass
@@ -256,7 +258,7 @@ class FlowNode(SuccessFailureNode):
         )
 
     def add_write_group(self, offered: Sequence[RunMode], *, one_per_item: bool = True) -> None:
-        """run, max writes, one per item, write again, in that order (docs/kit/NODE-LAYOUT.md). New write nodes
+        """run, max writes, one per item, write again, in that order (tests/test_layout.py checks it). New write nodes
         start on dry run (rule 1). Batch has nothing to fan out, so it leaves one per item out."""
         self.add_node_element(ParameterGroup(name=WRITE_GROUP, collapsed=False, ui_options={"display_name": "Write"}))
         self.add_choice(
@@ -485,17 +487,27 @@ class FlowNode(SuccessFailureNode):
         inputs: Mapping[str, Any],
         planned: Iterable[Planned],
         count: int | None = None,
+        reuse_fields: Sequence[str] | None = None,
     ) -> WriteResult:
-        """Make the planned calls now, one at a time, through re-run memory, the limits and the change record."""
+        """Make the planned calls now, one at a time, through re-run memory, the limits and the change record.
+
+        The fingerprint covers the site and the Session's project as well as `inputs`, so the same inputs on another
+        site or project write again. With `reuse_fields`, a re-run reads the records it reuses back with those
+        fields (one sg.find per entity type), so its results look like a first run's, not just {type, id}.
+        """
         planned = list(planned)
         context: RunContext = REGISTRY.for_handle(handle)
         key = node_key(workflow_name(), self.name)
         base = OUTPUTS()
-        fp = fingerprint(call, inputs)
+        scope = {"site": client.site_of_handle(handle), "project": client.project_of(handle)}
+        fp = fingerprint(call, inputs, scope=scope)
         reuse = check_rerun(ChangeIndex(base), key, fp, write_again=bool(self.get_parameter_value("write_again")))
         if reuse is not None:
-            return WriteResult(results=list(reuse.entities), reuse=reuse)
-        writes = len(planned) if count is None else count
+            results = list(reuse.entities)
+            if reuse_fields is not None:
+                results = self._read_back(reuse, list(reuse_fields))
+            return WriteResult(results=results, reuse=reuse)
+        writes = sum(item.weight for item in planned) if count is None else count
         guard.check_count(writes, call=f"{call} calls" if count is None else "writes", budget=context.budget)
         record = ChangeRecord(base, context.token, tracker="shotgrid")
         record.begin(key, fp)
@@ -515,10 +527,32 @@ class FlowNode(SuccessFailureNode):
                 result = item.call() if item.call else None
             except Exception as e:
                 record.failed(seq, e)
-                context.budget.release(writes if count is not None else len(planned) - i)
+                # Give back only what wasn't written: the calls before this one did write.
+                context.budget.release(max(writes - sum(p.weight for p in planned[:i]), 0))
                 made = f" {i} of {len(planned)} calls finished before it." if i else ""
                 msg = f"{call} {i + 1} of {len(planned)} failed: {e}.{made} See {record.path}."
                 raise RuntimeError(msg) from e
             record.done(seq, ids=item.result_ids(result) or item.ids, new=result if isinstance(result, dict) else None)
             results.append(result)
         return WriteResult(results=results, record=record.path)
+
+    def _read_back(self, reuse: Reuse, fields: list[str]) -> list[dict[str, Any]]:
+        """The reused records as they are now, in the order they were made: one sg.find per entity type."""
+        by_type: dict[str, list[Any]] = {}
+        for entity in reuse.entities:
+            by_type.setdefault(str(entity["type"]), []).append(entity["id"])
+        sg = self.sg()
+        found: dict[tuple[str, Any], dict[str, Any]] = {}
+        for entity_type, ids in by_type.items():
+            for row in sg.find(entity_type, [["id", "in", ids]], fields) or []:
+                found[(entity_type, row["id"])] = dict(row)
+        missing = [e for e in reuse.entities if (str(e["type"]), e["id"]) not in found]
+        if missing:
+            gone = ", ".join(f"{e['type']} {e['id']}" for e in missing)
+            msg = (
+                f"The last run with these inputs (run {reuse.run}) made {gone}, which can't be found now (retired, or "
+                "not visible to this script). Nothing was written. Revive them, or turn on write again to make new "
+                "ones."
+            )
+            raise RerunError(msg)
+        return [found[(str(e["type"]), e["id"])] for e in reuse.entities]

@@ -20,6 +20,7 @@ from flow_tracking._kit.models import FieldKind, ParamSpec
 from flow_tracking._kit.pending import is_pending, pending_node, require_real
 from flow_tracking._kit.run import RunMode
 from flow_tracking.base import Planned
+from flow_tracking.create import has_project_field
 from flow_tracking.data_node import DataFieldsNode
 from flow_tracking.labels import LABELS
 from flow_tracking.values import call_text, entity_ref, is_entity, label, plural, short, to_entity
@@ -144,7 +145,8 @@ class FlowUpdate(DataFieldsNode):
         self.emit("entities", [item["entity"] for item in items])
         self.emit("entity", items[0]["entity"])
         self.emit("old_values", [old.get(item["entity"].get("id")) for item in items])
-        limit = guard.limit_note(len(items), f"{CALLS[mode]} calls")
+        ordered = self._order_writes(entity_type, items) if mode == "update" else 0
+        limit = guard.limit_note(len(items) + ordered, "writes" if ordered else f"{CALLS[mode]} calls")
         tail = " ".join([*lines[:3], *notes, *([limit] if limit else [])])
         tail = f" {tail}" if tail else ""
         what = {"update": "update", "retire": "retire", "revive": "revive"}[mode]
@@ -183,7 +185,7 @@ class FlowUpdate(DataFieldsNode):
         spec = self.spec(entity_type)
         name_field = spec.name_field if spec else schema.name_field(entity_type, ["code"])
         fields = list(
-            dict.fromkeys([*codes, name_field, *(["project"] if not spec or "project" in spec.fields else [])])
+            dict.fromkeys([*codes, name_field, *(["project"] if has_project_field(spec, entity_type) else [])])
         )
         rows = self.sg().find(entity_type, [["id", "in", ids]], fields, retired_only=(mode == "revive")) or []
         found = {row["id"]: row for row in rows}
@@ -201,14 +203,20 @@ class FlowUpdate(DataFieldsNode):
         try:
             guard.check_project()
             for item in items:
-                row = old.get(item["entity"].get("id")) or {}
-                if row.get("project"):
-                    guard.check_project(row["project"])
+                entity = item["entity"]
+                row = old.get(entity.get("id")) or {}
+                guard.check_record(
+                    str(entity["type"]), entity.get("id"), row.get("project"), has_project=self._has_project(entity)
+                )
         except WriteRefused as e:
             if run is not RunMode.DRY:
                 raise
             return [f"{LABELS.now} would be refused: {e}"]
         return []
+
+    def _has_project(self, entity: Mapping[str, Any]) -> bool:
+        entity_type = str(entity["type"])
+        return has_project_field(self.spec(entity_type), entity_type)
 
     def _preview(
         self, entity_type: str, items: list[dict[str, Any]], old: dict[Any, Any], modes: dict[str, str], mode: str
@@ -249,6 +257,16 @@ class FlowUpdate(DataFieldsNode):
                         f"{label(entity)} plays in this order: {names}."
                     )
         return calls, lines
+
+    @staticmethod
+    def _order_writes(entity_type: str, items: list[dict[str, Any]]) -> int:
+        """How many sort-order writes `_order_calls` adds: one per wired record in an ordered field."""
+        return sum(
+            len([v for v in value if is_entity(v)])
+            for item in items
+            for code, value in item["data"].items()
+            if ORDERED.get((entity_type, code)) and value
+        )
 
     def _order_calls(
         self, sg: Any, entity_type: str, items: list[dict[str, Any]], modes: dict[str, str]
@@ -296,6 +314,7 @@ class FlowUpdate(DataFieldsNode):
                     ids=[parent],
                     new={sort_field: [{"type": t, "id": i} for t, i in wanted]},
                     call=call,
+                    weight=len(wanted),
                 )
                 out.append((plan, len(wanted)))
         return out

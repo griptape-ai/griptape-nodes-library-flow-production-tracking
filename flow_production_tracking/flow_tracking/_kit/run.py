@@ -6,7 +6,9 @@ calls to a later node: ShotGrid Batch, or ftrack's session to commit). Each libr
 The guard checks, in this order, before a node sends anything:
 
 1. fan-out: a list wired into a single-value input is an error unless "one per item" is on (`expand`);
-2. project scope: the session's project, narrowed by an optional allow-list secret (`check_project`);
+2. project scope: the session's project, narrowed by an optional allow-list secret (`check_project`); records with
+   no project (people, groups, steps...) are site-wide and refused, except the session's own project record
+   (`check_record`);
 3. the node's `max_writes` (default 10) and then the run's total (default 50, held by the Session), NOW only
    (`check_count`).
 """
@@ -210,6 +212,35 @@ def check_project_scope(
         raise ProjectScopeError(msg)
 
 
+def check_site_wide(
+    entity_type: str,
+    entity_id: Any,
+    session_project: ProjectLike | None,
+    *,
+    project_type: str = "Project",
+) -> None:
+    """Refuse a write to a record with no project field: it's site-wide, outside any session's project.
+
+    The one exception is the session's own project record (`project_type` with the session project's id). A new
+    project record (`entity_id` None) is refused too.
+    """
+    session = project_name(session_project) if session_project is not None else "none"
+    if entity_type == project_type:
+        if entity_id is not None and session_project is not None and same_project(entity_id, session_project):
+            return
+        which = f"{project_type} {entity_id}" if entity_id is not None else f"a new {project_type}"
+        msg = (
+            f"Refused: {which} isn't this session's project ({session}). {project_type} records are site-wide, "
+            f"outside the session's project; write nodes only change the session's own {project_type} record."
+        )
+        raise ProjectScopeError(msg)
+    msg = (
+        f"Refused: {entity_type} records are site-wide, outside the session's project ({session}), so write nodes "
+        f"don't change them. Make this change on the site itself."
+    )
+    raise ProjectScopeError(msg)
+
+
 # ---- the guard ---------------------------------------------------------------------------------------------------
 
 
@@ -283,6 +314,16 @@ class WriteGuard:
             self.allowed_projects,
             secret_name=self.labels.write_projects_secret,
         )
+
+    def check_record(
+        self, entity_type: str, entity_id: Any = None, project: ProjectLike | None = None, *, has_project: bool
+    ) -> None:
+        """One record a write lands on: its project when the type has one, else the site-wide refusal."""
+        if has_project:
+            self.check_project(project or None)
+        else:
+            self.check_project()
+            check_site_wide(entity_type, entity_id, self.session_project)
 
     # -- write limits (rule 2)
 
