@@ -4,6 +4,8 @@ Filters can arrive over a wire from any node, an agent included, so Python check
 
 - ShotGrid: the list `sg.find` takes, `[[field, operator, value], ...]`. A single `[field, operator, value]` is a
   list of one. `{"filter_operator": "all"|"any", "filters": [...]}` groups are checked recursively.
+  An empty `in` list matches nothing and an empty `not_in` list excludes nothing (sent as an always-false /
+  always-true id test, since shotgun_api3 can't send an empty list).
 - ftrack: the where clause of a query, as text. Clauses joined by "and" are checked field by field. An expression
   using or / has / any / brackets is checked for keywords and balance only. `select`, `from`, `limit`, `offset`
   and `order by` outside quotes are refused: the node builds those parts of the query itself.
@@ -40,6 +42,11 @@ SG_RELATIVE = frozenset({"in_last", "not_in_last", "in_next", "not_in_next"})
 SG_CALENDAR = frozenset({"in_calendar_day", "in_calendar_week", "in_calendar_month"})
 SG_TYPE = frozenset({"type_is", "type_is_not"})
 SG_GROUP_OPERATORS = ("all", "any")
+# What an empty in / not_in list becomes. shotgun_api3 reads values[0] of an in / not_in on any field but id, so an
+# empty list raises IndexError there. Record ids start at 1, so these are always false / always true, which keeps
+# the meaning inside any/all groups: `in []` matches nothing, `not_in []` excludes nothing.
+SG_MATCH_NOTHING: list[Any] = ["id", "less_than", 1]
+SG_MATCH_EVERYTHING: list[Any] = ["id", "greater_than", 0]
 
 FT_LISTY = frozenset({"in", "not_in"})
 FT_FORBIDDEN = ("select", "from", "limit", "offset", "order by")
@@ -197,7 +204,13 @@ def _check_sg_list(
             problems.append(f"{where}: each filter is [field, operator, value], got {item!r}.")
             continue
         code, op, val = item
+        if list(item) in (SG_MATCH_NOTHING, SG_MATCH_EVERYTHING):
+            out.append(list(item))
+            continue
         found, field = _check_field_and_operator(code, op, fields, operators, where)
+        if not found and op in SG_LISTY and isinstance(val, list | tuple) and not val:
+            out.append(list(SG_MATCH_NOTHING if op == "in" else SG_MATCH_EVERYTHING))
+            continue
         problems.extend(found)
         if not found:
             value_problem = _sg_value_problem(op, val, field)

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import itertools
+import types
 from pathlib import Path
 from typing import Any
 
@@ -133,6 +134,7 @@ class FakeShotgun:
         self.files: dict[int, bytes] = {}
         self.fail_on: str | None = None  # method name that raises once
         self.server_info = {"version": [8, 91, 0]}
+        self.config = types.SimpleNamespace(records_per_page=500)  # api_max_entities_per_page
         self.add("Project", 101, name="Demo", archived=False)
         self.add("Project", 99, name="Other", archived=False)
 
@@ -187,6 +189,8 @@ class FakeShotgun:
             return str(value) in str(have or "")
         if op == "greater_than":
             return have is not None and have > value
+        if op == "less_than":
+            return have is not None and have < value
         return True
 
     def _rows(self, entity_type, filters, fields, order, filter_operator, limit, retired_only):
@@ -221,8 +225,10 @@ class FakeShotgun:
         )
         page = kw.get("page")
         if page and limit:
+            # Like shotgun_api3: limit is the page size only up to records_per_page, else pages are that size.
+            size = limit if limit <= self.config.records_per_page else self.config.records_per_page
             rows = self._rows(entity_type, filters, fields, order, filter_operator, 0, retired_only)
-            return rows[(page - 1) * limit : page * limit]
+            return rows[(page - 1) * size : page * size]
         return self._rows(entity_type, filters, fields, order, filter_operator, limit, retired_only)
 
     def find_one(self, entity_type, filters, fields=None, order=None, filter_operator=None, retired_only=False, **kw):

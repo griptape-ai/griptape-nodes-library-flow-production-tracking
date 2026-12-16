@@ -234,3 +234,23 @@ def test_widget_ui_options_resolves_operators_by_kind_fallback():
     opts = widget_ui_options(fields, {"choice": ["is", "in"]}, "ftrack", wired=[0, 2])
     assert opts["operators"] == {"enumerator": ["is", "in"]}
     assert opts["wired"] == [0, 2] and opts["loaded"] == ""
+
+
+def test_sg_empty_in_matches_nothing_and_empty_not_in_excludes_nothing(shot_fields):
+    # shotgun_api3 reads values[0] of an in / not_in, so an empty list must never reach it.
+    never, always = ["id", "less_than", 1], ["id", "greater_than", 0]
+    assert validate_shotgrid([["sg_status_list", "in", []]], shot_fields, SG_OPERATORS) == [never]
+    assert validate_shotgrid([["sg_status_list", "not_in", ()]], shot_fields, SG_OPERATORS) == [always]
+    nested = [
+        {"filter_operator": "any", "filters": [["sg_status_list", "in", []], ["code", "is", "SH010"]]},
+        {"filter_operator": "all", "filters": [["sg_status_list", "not_in", []]]},
+    ]
+    assert validate_shotgrid(nested, shot_fields, SG_OPERATORS) == [
+        {"filter_operator": "any", "filters": [never, ["code", "is", "SH010"]]},
+        {"filter_operator": "all", "filters": [always]},
+    ]
+    # Checking the result again (Find does, once match filters are added) passes it through unchanged.
+    assert validate_shotgrid([never, always], shot_fields, SG_OPERATORS) == [never, always]
+    # Still checked: a bad field or a non-list value is reported, not normalized away.
+    with pytest.raises(FilterError):
+        validate_shotgrid([["nope", "in", []]], shot_fields, SG_OPERATORS)

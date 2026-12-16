@@ -60,6 +60,13 @@ SCHEMA_OUTPUTS = ("schema", "field_list")
 LOAD_NOTE = "load_note"
 DIRECTIONS = ("asc", "desc")
 NO_PROJECT_FIELD = frozenset({"Project", "HumanUser", "ApiUser", "Group", "Department", "Step", "PermissionRuleSet"})
+SERVER_PAGE_SIZE = 500  # shotgun_api3's default when the server doesn't send api_max_entities_per_page
+
+
+def records_per_page(sg: Any) -> int:
+    """The most records one sg.find page holds: the server's api_max_entities_per_page, else 500."""
+    size = getattr(getattr(sg, "config", None), "records_per_page", None)
+    return size if isinstance(size, int) and not isinstance(size, bool) and size > 0 else SERVER_PAGE_SIZE
 
 
 def default_fields(spec: EntityTypeSpec | None, entity_type: str = "") -> list[str]:
@@ -373,6 +380,8 @@ class FlowFind(FlowNode):
         match = matches[0] if matches else None
         for field, operator, items in matches:
             if not items:
+                if operator in ("not_in", "is_not"):
+                    continue  # an empty exclusion list excludes nothing
                 return self._no_match(field)
             if spec is not None and field in spec.fields:
                 date_time = spec.fields[field].native_type == "date_time"
@@ -397,8 +406,9 @@ class FlowFind(FlowNode):
             rows = [row] if row else []
         else:
             offset = max(int(self.get_parameter_value("offset") or 0), 0)
-            if offset and limit and offset % limit == 0:
-                # sg.find pages by limit: an offset that lines up is one page further on.
+            if offset and limit and offset % limit == 0 and limit <= records_per_page(sg):
+                # sg.find pages by limit (only up to the server's page size, else it pages by that size and
+                # `page` counts those pages): an offset that lines up is one page further on.
                 page = offset // limit + 1
                 text = call_text("sg.find", entity_type, filters, fields, limit=limit, page=page, **kwargs)
                 rows = sg.find(entity_type, filters, list(fields), limit=limit, page=page, **kwargs) or []

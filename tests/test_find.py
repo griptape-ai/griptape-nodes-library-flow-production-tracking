@@ -178,6 +178,39 @@ def test_offset_pages_or_skips(shots: FakeShotgun, handle: dict) -> None:
     assert [s["code"] for s in out(find, "entities")] == ["SH020", "SH030"]
 
 
+def test_offset_past_the_server_page_size_skips_instead_of_paging(shots: FakeShotgun, handle: dict) -> None:
+    # sg.find takes limit as the page size only up to records_per_page; above it, page counts server-size pages.
+    shots.config.records_per_page = 2
+    for code in ("SH030", "SH040", "SH050", "SH060"):
+        shots.add("Shot", code=code, project=DEMO)
+    find = wired(FlowFind(name="find"), handle, entity_type="Shot", fields=["code"])
+    find.get_parameter_by_name("order").add_child_parameter()
+    find.set_parameter_value(find.get_parameter_by_name("order").get_child_parameters()[0].name, "code asc")
+    find.set_parameter_value("limit", 3)
+    find.set_parameter_value("offset", 3)
+    find.execute()
+    assert [s["code"] for s in out(find, "entities")] == ["SH040", "SH050", "SH060"]
+    assert [c for c in shots.calls if c[0] == "find"][-1][2]["page"] is None
+    find.set_parameter_value("limit", 2)
+    find.set_parameter_value("offset", 2)
+    find.execute()  # within the page size: still one page
+    assert [s["code"] for s in out(find, "entities")] == ["SH030", "SH040"]
+    assert [c for c in shots.calls if c[0] == "find"][-1][2]["page"] == 2
+
+
+def test_typed_empty_in_and_not_in(shots: FakeShotgun, handle: dict) -> None:
+    find = wired(FlowFind(name="find"), handle, entity_type="Shot", fields=["code"])
+    find.load()
+    find.set_parameter_value("filters", [["sg_status_list", "in", []]])
+    find.execute()
+    assert out(find, "entities") == []
+    find.set_parameter_value("filters", [["sg_status_list", "not_in", []]])
+    find.execute()
+    assert [s["code"] for s in out(find, "entities")] == ["SH010", "SH020"]
+    sent = [c for c in shots.calls if c[0] == "find"][-1][1][1]
+    assert all(f[2] for f in sent if isinstance(f, list) and f[1] in ("in", "not_in"))
+
+
 def test_status_panel_shows_the_outcome_and_the_call(shots: FakeShotgun, handle: dict) -> None:
     find = wired(FlowFind(name="find"), handle, entity_type="Shot", fields=["code"])
     find.run_node()

@@ -117,6 +117,17 @@ def test_empty_match_makes_no_call(tasks: dict, handle: dict) -> None:
     assert out(find, "entities") == [] and out(find, "count") == 0
 
 
+def test_empty_exclusion_match_excludes_nothing(fake: FakeShotgun, handle: dict) -> None:
+    fake.add("Shot", code="SH010", project=DEMO)
+    fake.add("Shot", code="SH020", project=DEMO)
+    for operator in ("not_in", "is_not"):
+        find = wired(FlowFind(name="s"), handle, entity_type="Shot", fields=["code"], match_field="code", match=[])
+        find.set_parameter_value("match_operator", operator)
+        variant, _ = find.execute()
+        assert variant == "success", operator
+        assert sorted(s["code"] for s in out(find, "entities")) == ["SH010", "SH020"], operator
+
+
 def test_text_match_on_code(fake: FakeShotgun, handle: dict) -> None:
     fake.add("Shot", code="SH010", project=DEMO)
     fake.add("Shot", code="SH020", project=DEMO)
