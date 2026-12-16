@@ -10,7 +10,7 @@ from flow_tracking._kit.dashboard import Dashboard, StateMap, render, write
 def _payload(html: str) -> dict:
     m = re.search(r'<script type="application/json" id="dashboard-data">(.*?)</script>', html, re.S)
     assert m, "data block missing"
-    return json.loads(m.group(1).replace("<\\/", "</"))
+    return json.loads(m.group(1))  # parsed as-is, as strictly as the page's JSON.parse
 
 
 def test_render_embeds_validated_data():
@@ -32,6 +32,14 @@ def test_script_breaking_text_is_escaped():
     block = html.split('id="dashboard-data">', 1)[1].split("</script>", 1)[0]
     assert "</script" not in block
     assert _payload(html)["sections"][0]["text"].startswith("</script>")
+
+
+def test_html_comment_text_stays_valid_json():
+    text = "see <!-- note --> and <b>bold</b> & more"
+    html = render({"title": "x", "sections": [{"type": "markdown", "text": text}]})
+    block = html.split('id="dashboard-data">', 1)[1].split("</script>", 1)[0]
+    assert "<" not in block  # no "<!--" or "</script" can reach the HTML parser
+    assert _payload(html)["sections"][0]["text"] == text
 
 
 def test_unknown_state_is_refused():

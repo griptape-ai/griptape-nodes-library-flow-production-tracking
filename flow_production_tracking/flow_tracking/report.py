@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import base64
 import json
-import mimetypes
 import re
 import urllib.request
 from collections import Counter
@@ -184,23 +183,33 @@ def join_related(rows: list[Mapping[str, Any]], related: list[Any] | None, key: 
     """Each row with `related`: the first related record whose `key` points at the row (its id, or its name, so
     cut list rows join onto the shots made from them).
 
-    `key` is a field or path on the related records: `sg_task` (an entity: its id is compared), `entity.Shot.id`.
+    `key` is a field or path on the related records: `sg_task` (an entity: its type and id are compared, since ids
+    are only unique per type), `entity.Shot.id` (a plain value: compared with the row's id).
     Read the joined record with `related.<field>` in columns and thumbnail_field.
     """
     if not related or not key:
         return [dict(r) for r in rows]
-    by_key: dict[str, Any] = {}
+    by_entity: dict[tuple[str, str], Any] = {}  # entity refs with a type: (type, id)
+    by_key: dict[str, Any] = {}  # plain values, and refs without a type: the row's id, else its name
     for item in related:
         if not isinstance(item, Mapping):
             continue
         target = value_of(item, key)
         if isinstance(target, Mapping):
+            if target.get("type") and target.get("id") is not None:
+                by_entity.setdefault((str(target["type"]), str(target["id"])), item)
+                continue
             target = target.get("id")
         if target is not None:
             by_key.setdefault(str(target), item)
     out = []
     for row in rows:
-        found = by_key.get(str(row.get("id"))) if row.get("id") is not None else None
+        found = None
+        if row.get("id") is not None:
+            if row.get("type"):
+                found = by_entity.get((str(row["type"]), str(row["id"])))
+            if found is None:
+                found = by_key.get(str(row["id"]))
         out.append({**row, "related": found if found is not None else by_key.get(name_of(row))})
     return out
 
@@ -272,6 +281,34 @@ def fetch(url: str) -> tuple[bytes, str]:
         return data, response.headers.get_content_type() or "image/jpeg"
 
 
+def image_kind(data: bytes) -> str | None:
+    """The image type of `data` from its first bytes (PNG, JPEG, GIF or WebP), else None."""
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+def read_local(location: str) -> tuple[bytes, str]:
+    """(bytes, image type) of a thumbnail file in the project's outputs, where Flow Files saves downloads.
+
+    Record values are untrusted, so nothing outside the outputs folder is read (symlinks and ".." are resolved
+    first), and the file must start like a real image. Anything else gives (b"", "").
+    """
+    root = base.OUTPUTS().resolve()
+    path = Path(location.removeprefix("file://")).expanduser().resolve()
+    if not path.is_relative_to(root) or not path.is_file() or path.stat().st_size > MAX_THUMBNAIL_BYTES:
+        return b"", ""
+    data = path.read_bytes()
+    kind = image_kind(data)
+    return (data, kind) if kind else (b"", "")
+
+
 def data_uri(location: Any, cache: dict[str, str | None]) -> str | None:
     """A thumbnail as a data URI, downloaded once per URL. None when there's none or it can't be read."""
     if isinstance(location, Mapping):
@@ -288,9 +325,7 @@ def data_uri(location: Any, cache: dict[str, str | None]) -> str | None:
         if location.startswith(("http://", "https://")):
             data, kind = fetch(location)
         else:
-            path = Path(location.removeprefix("file://")).expanduser()
-            data = path.read_bytes() if path.is_file() else b""
-            kind = mimetypes.guess_type(path.name)[0] or "image/png"
+            data, kind = read_local(location)
         if data and len(data) <= MAX_THUMBNAIL_BYTES and kind.startswith("image/"):
             uri = f"data:{kind};base64,{base64.b64encode(data).decode('ascii')}"
     except Exception:  # noqa: BLE001 - a missing thumbnail leaves the cell empty, it doesn't stop the report

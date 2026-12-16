@@ -141,8 +141,9 @@ def render(dashboard: Dashboard | Mapping[str, Any]) -> str:
     """The complete HTML page for `dashboard` (a Dashboard, or a dict validated as one)."""
     model = dashboard if isinstance(dashboard, Dashboard) else Dashboard.model_validate(dict(dashboard))
     payload = json.dumps(model.model_dump(mode="json", exclude_none=True), ensure_ascii=False)
-    # The JSON sits inside <script type="application/json">: keep "</script>" and HTML comments from ending it early.
-    payload = payload.replace("</", "<\\/").replace("<!--", "<\\!--")
+    # The JSON sits inside <script type="application/json">: "</script>" or "<!--" in a value would end or break it.
+    # "<" only occurs inside JSON strings, so writing every one as the JSON escape \u003c is safe and stays valid JSON.
+    payload = payload.replace("<", "\\u003c")
     template = resources.files(__package__).joinpath("template.html").read_text(encoding="utf-8")
     if PLACEHOLDER not in template:
         msg = "dashboard template is missing its data placeholder"

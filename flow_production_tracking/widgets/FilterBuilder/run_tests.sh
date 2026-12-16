@@ -8,7 +8,7 @@
 
 set -u
 
-EXPECTED=39
+EXPECTED=43
 DIR=$(cd "$(dirname "$0")" && pwd)
 CHROME=${CHROME:-"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"}
 

@@ -19,7 +19,7 @@
 //
 // Contract: export default (container, props) => ({ cleanup, update }).
 
-import { CALENDAR, LISTY, RANGE, RELATIVE, UNITS, kindOfType, parseScalar, shapeOf, show } from "./kinds.js";
+import { CALENDAR, KIND, LISTY, RANGE, RELATIVE, UNITS, kindOfType, parseScalar, shapeOf, show } from "./kinds.js";
 import { shotgrid } from "./format-shotgrid.js";
 import { ftrack } from "./format-ftrack.js";
 
@@ -81,6 +81,10 @@ export default function FilterBuilder(container, props) {
   const fields = () => opts().fields || [];
   const fieldOf = (code) => fields().find((f) => f.code === code);
   const kindOf = (code) => kindOfType(fieldOf(code)?.type);
+  // The kind parseScalar gets: "unknown" when the field's data type isn't known, so "Type:id" may be an entity.
+  const parseKindOf = (code) => (KIND[fieldOf(code)?.type] ? kindOf(code) : "unknown");
+  // A checkbox row shows true until changed, so its value starts as true rather than null.
+  const startValue = (code, op) => (RELATIVE.has(op) ? [1, "DAY"] : kindOf(code) === "checkbox" && shapeOf(op) === "v" ? true : null);
   // Operators come from the node (ui_options.operators, keyed by data type). Lookup order: the field's data type,
   // then "*" (also used by unloaded fields and dot paths, which have no type), then the format's built-in table.
   const opsFor = (code) => {
@@ -135,7 +139,7 @@ export default function FilterBuilder(container, props) {
   // The value control changes with the operator and the field's data type.
   function valueControl(f, i, ro) {
     const [code, op, val] = f;
-    const kind = kindOf(code);
+    const kind = parseKindOf(code);
     const field = fieldOf(code);
     const set = (v) => { state.filters[i][2] = v; emit(); };
 
@@ -189,6 +193,9 @@ export default function FilterBuilder(container, props) {
       const next = fieldInput.value.trim();
       state.filters[i][0] = next;
       if (!opsFor(next).includes(state.filters[i][1])) state.filters[i][1] = opsFor(next)[0];
+      if (kindOf(next) === "checkbox" && typeof state.filters[i][2] !== "boolean") {
+        state.filters[i][2] = startValue(next, state.filters[i][1]);
+      }
       emit();
       render();
     });
@@ -197,7 +204,7 @@ export default function FilterBuilder(container, props) {
     const opSelect = select(ops, op, (v) => {
       const before = state.filters[i][1];
       state.filters[i][1] = v;
-      if (shapeOf(before) !== shapeOf(v)) state.filters[i][2] = RELATIVE.has(v) ? [1, "DAY"] : null;
+      if (shapeOf(before) !== shapeOf(v)) state.filters[i][2] = startValue(state.filters[i][0], v);
       emit();
       render();
     }, ro);
@@ -260,7 +267,7 @@ export default function FilterBuilder(container, props) {
     wrapper.append(el("div", { className: "gfb-foot" }, [
       canAdd ? el("button", { textContent: "+ filter", on: { click: () => {
         const first = fields()[0]?.code || "";
-        state.filters.push([first, opsFor(first)[0], null]);
+        state.filters.push([first, opsFor(first)[0], startValue(first, opsFor(first)[0])]);
         emit();
         render();
       } } }) : null,

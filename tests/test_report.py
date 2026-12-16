@@ -119,6 +119,34 @@ def test_thumbnails_are_embedded_once_per_url(monkeypatch: pytest.MonkeyPatch) -
     assert fetched == ["https://sg/thumb.jpg?sig=1"]
 
 
+PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 16
+
+
+def test_local_thumbnails_come_only_from_the_outputs_as_real_images(fake, tmp_path) -> None:
+    downloads = tmp_path / "outputs" / "flow_downloads"
+    downloads.mkdir(parents=True)
+    (downloads / "thumb.png").write_bytes(PNG)
+    (downloads / "noext").write_bytes(PNG)
+    (downloads / "fake.png").write_bytes(b"not an image")
+    secret = tmp_path / "credentials"
+    secret.write_bytes(PNG)  # even image bytes outside the outputs stay unread
+    (downloads / "link.png").symlink_to(secret)
+    cache: dict = {}
+    assert report.data_uri(str(downloads / "thumb.png"), cache).startswith("data:image/png;base64,")
+    assert report.data_uri(f"file://{downloads / 'noext'}", cache).startswith("data:image/png;base64,")
+    assert report.data_uri(str(downloads / "fake.png"), cache) is None
+    assert report.data_uri(str(secret), cache) is None
+    assert report.data_uri(str(downloads / ".." / ".." / "credentials"), cache) is None
+    assert report.data_uri(str(downloads / "link.png"), cache) is None
+
+
+def test_image_kind_reads_magic_bytes() -> None:
+    assert report.image_kind(b"\xff\xd8\xff\xe0") == "image/jpeg"
+    assert report.image_kind(b"GIF89a...") == "image/gif"
+    assert report.image_kind(b"RIFF\0\0\0\0WEBPVP8 ") == "image/webp"
+    assert report.image_kind(b"[default]\naws_access_key_id=") is None
+
+
 def test_pending_records_are_marked_as_not_made() -> None:
     rows = [{"type": "Shot", "id": None, "pending": "Flow Create:1", "name": "GTN_0010"}]
     data, markdown = build(rows, title="Intake", layout="table", status_field="", columns=["name"])
@@ -159,6 +187,20 @@ def test_node_reads_wired_json_text(fake) -> None:
     node.set_parameter_value("file_name", "")
     node.execute()
     assert out(node, "dashboard")["tiles"][0] == {"label": "Tasks", "value": 2}
+
+
+def test_related_entity_refs_join_on_type_and_id() -> None:
+    rows = [{"type": "Shot", "id": 12, "code": "SH012"}, {"type": "Asset", "id": 12, "code": "chair"}]
+    versions = [
+        {"type": "Version", "id": 1, "code": "asset_v001", "entity": {"type": "Asset", "id": 12}},
+        {"type": "Version", "id": 2, "code": "shot_v001", "entity": {"type": "Shot", "id": 12}},
+    ]
+    joined = report.join_related(rows, versions, "entity")
+    assert [r["related"]["code"] for r in joined] == ["shot_v001", "asset_v001"]
+    lone = report.join_related(rows[:1], versions[:1], "entity")
+    assert lone[0]["related"] is None  # Asset 12 isn't Shot 12
+    plain = report.join_related(rows[:1], [{"code": "v", "entity.Shot.id": 12}], "entity.Shot.id")
+    assert plain[0]["related"]["code"] == "v"  # plain id values still compare with the row's id
 
 
 def test_path_as_label_names_groups_and_columns() -> None:

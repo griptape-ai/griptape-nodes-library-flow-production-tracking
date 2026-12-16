@@ -110,5 +110,22 @@ const h6=FilterBuilder(m6,{value:'parent.name is "SEQ010"',ui_options:{format:'f
 const opts6=[...m6.querySelector('.gfb-row select').options].map(o=>o.value);
 ok('ft dot path gets the "*" operators', JSON.stringify(opts6)==='["is","like"]', JSON.stringify(opts6));
 h6.cleanup();
+// ---- checkbox rows emit true, the value they show ----
+const fc=[{code:'sg_flag',type:'checkbox'},{code:'code',type:'text'},{code:'entity',type:'entity'}];
+let lastC=null; const m7=document.createElement('div'); document.body.append(m7);
+const h7=FilterBuilder(m7,{value:[],ui_options:{fields:fc},onChange:v=>{lastC=v;}});
+[...m7.querySelectorAll('.gfb-foot button')].find(b=>b.textContent==='+ filter').click();
+ok('new checkbox row emits true', JSON.stringify(lastC)==='[["sg_flag","is",true]]', JSON.stringify(lastC));
+h7.update({value:[['code','is','SH010']],ui_options:{fields:fc},onChange:v=>{lastC=v;}});
+let r7=m7.querySelector('.gfb-row'); let f7=r7.querySelector('input'); f7.value='sg_flag'; f7.dispatchEvent(new Event('change'));
+ok('field changed to a checkbox emits true', JSON.stringify(lastC)==='[["sg_flag","is",true]]', JSON.stringify(lastC));
+// ---- "Word:123" is an entity ref only on entity and unknown fields ----
+h7.update({value:[['code','is',null]],ui_options:{fields:fc},onChange:v=>{lastC=v;}});
+r7=m7.querySelector('.gfb-row'); let v7=r7.querySelectorAll('input')[1]; v7.value='SQ:010'; v7.dispatchEvent(new Event('blur'));
+ok('text field keeps Word:123 as text', JSON.stringify(lastC[0][2])==='"SQ:010"', JSON.stringify(lastC[0][2]));
+h7.update({value:[['sg_sequence.Sequence.id','is',null]],ui_options:{fields:fc},onChange:v=>{lastC=v;}});
+r7=m7.querySelector('.gfb-row'); v7=r7.querySelectorAll('input')[1]; v7.value='Sequence:10'; v7.dispatchEvent(new Event('blur'));
+ok('unknown field still reads Type:id', JSON.stringify(lastC[0][2])==='{"type":"Sequence","id":10}', JSON.stringify(lastC[0][2]));
+h7.cleanup();
 document.getElementById('out').textContent=out.join('\n');
 </script>

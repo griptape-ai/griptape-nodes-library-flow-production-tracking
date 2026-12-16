@@ -45,10 +45,12 @@ export function show(v) {
   return String(v);
 }
 
+// kind is the field's kind, or "unknown" for a field with no known data type (a dot path, nothing loaded).
+// Only entity and unknown fields read "Type:id" as an entity ref, so a text value like "SQ:010" stays text.
 export function parseScalar(text, kind) {
   const t = String(text).trim();
   if (t === "") return null;
-  const ent = /^([A-Za-z][\w]*):(\d+)$/.exec(t); // Shot:1162 -> entity dict
+  const ent = (kind === "entity" || kind === "unknown") && /^([A-Za-z][\w]*):(\d+)$/.exec(t); // Shot:1162 -> entity dict
   if (ent) return { type: ent[1], id: Number(ent[2]) };
   if (kind === "number" && !Number.isNaN(Number(t))) return Number(t);
   if (kind === "checkbox") return t === "true";
