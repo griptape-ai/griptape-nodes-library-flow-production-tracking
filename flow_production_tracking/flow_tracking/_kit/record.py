@@ -5,8 +5,8 @@ Every NOW write leaves a trail in the project, written as it happens so it survi
     <outputs>/tracker_changes/<YYYY-MM-DD>-<run>.jsonl     one file per run, one JSON object per line
     <outputs>/tracker_changes/index.json                   node key -> that node's latest entries
 
-A "planned" line goes in before each call, then "done" or "failed" after it. See docs/CONTRACTS.md for the line
-schema and the index format.
+A "planned" line goes in before each call, then "done" or "failed" after it. The line schema and the index format
+are the dataclasses and writers below.
 
 Where `<outputs>` comes from: `resolve_outputs_dir()` asks the engine to resolve the current project's `{outputs}`
 directory macro (`GetPathForMacroRequest(ParsedMacro("{outputs}"))`, the same directory nodes save files to), and

@@ -1,4 +1,4 @@
-"""Every node follows docs/kit/NODE-LAYOUT.md: shared names, the Write group's order, outputs' order, no calls pin."""
+"""Every node follows one parameter layout: shared names, the Write group's order, outputs' order, no calls pin."""
 
 from __future__ import annotations
 

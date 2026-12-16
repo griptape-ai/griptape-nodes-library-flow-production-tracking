@@ -60,7 +60,7 @@ exclude = [".venv", "**/.venv"]
 [tool.pytest.ini_options]
 pythonpath = ["flow_production_tracking"]
 testpaths = ["tests"]
-markers = ["live: talks to a real Flow Production Tracking site (make test-live); writes only in FLOW_TEST_PROJECT"]
+markers = ["live: talks to a real Flow Production Tracking site (make test/live); writes only in FLOW_TEST_PROJECT"]
 addopts = "-m 'not live'"
 
 [tool.pyright]

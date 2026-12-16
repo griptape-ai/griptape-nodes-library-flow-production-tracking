@@ -1,4 +1,4 @@
-"""Live tests against the real Flow Production Tracking site (`make test-live`).
+"""Live tests against the real Flow Production Tracking site (`make test/live`).
 
 Writes ONLY in the sandbox project named by FLOW_TEST_PROJECT (with its id in FLOW_TEST_PROJECT_ID):
 SHOTGRID_WRITE_PROJECTS is set to it for the run, so the nodes themselves refuse anything else. Without those two
