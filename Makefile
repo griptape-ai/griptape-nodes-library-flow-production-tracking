@@ -1,6 +1,10 @@
 SHELL := /bin/bash
 
 LIBRARY_JSON := flow_production_tracking/griptape_nodes_library.json
+# The workflows need the standard library's nodes and dependencies, in an env of their own.
+# STANDARD is a checkout of griptape-nodes-library-standard.
+STANDARD ?= ../griptape-nodes-library-standard
+WF := UV_PROJECT_ENVIRONMENT=.venv-workflows GTN_STANDARD_LIBRARY=$(STANDARD)/griptape_nodes_library.json uv run --python 3.12 --with $(STANDARD)
 # scripts/changelog.py writes CHANGELOG.md, and mdformat would lowercase its link labels.
 MD_FILES := $(filter-out CHANGELOG.md,$(wildcard *.md))
 
@@ -116,6 +120,39 @@ format: ## Format project.
 fix: ## Fix project.
 	@make format
 	@uv run ruff check --fix --unsafe-fixes
+
+.PHONY: test
+test: ## Unit tests against a fake Shotgun (no site needed), then the FilterBuilder widget tests (needs Chrome).
+	@uv run pytest -q
+	@sh flow_production_tracking/widgets/FilterBuilder/run_tests.sh
+
+.PHONY: test/unit
+test/unit: ## Unit tests only.
+	@uv run pytest -q
+
+.PHONY: test/live
+test/live: ## Tests against a real site. Needs FLOW_TEST_PROJECT and FLOW_TEST_PROJECT_ID; writes only there and retires what it makes.
+	@uv run pytest -q -m live -s
+
+.PHONY: e2e
+e2e: ## Real in-process engine: load the library, build flows, dry run then execute in FLOW_TEST_PROJECT, save and reopen.
+	@uv run python scripts/engine_e2e.py
+
+.PHONY: build-workflows
+build-workflows: ## Rebuild flow_production_tracking/workflows/*.py through engine requests (no secrets, no site data).
+	@$(WF) python scripts/build_workflows.py
+
+.PHONY: workflows
+workflows: ## Run every workflow headless in FLOW_TEST_PROJECT: dry run, execute, check, clean up.
+	@set -o pipefail; $(WF) python scripts/run_workflows.py 2>&1 | grep --line-buffered -E '^(===|PASS|FAIL|workflows:|  agent|restored|[a-z_]+: cleanup)'
+
+.PHONY: seed
+seed: ## Make the demo data in FLOW_TEST_PROJECT (see scripts/seed_sandbox.py). Idempotent.
+	@uv run python scripts/seed_sandbox.py seed
+
+.PHONY: unseed
+unseed: ## Retire the demo data from FLOW_TEST_PROJECT. Revivable from the trash.
+	@uv run python scripts/seed_sandbox.py unseed
 
 .PHONY: check
 check: check/format check/lint check/types check/spell check/changelog ## Run all checks.

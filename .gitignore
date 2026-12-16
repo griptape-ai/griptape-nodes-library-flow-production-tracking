@@ -1,5 +1,6 @@
 .env
 .venv
+.venv-workflows
 example_nodes_template/__pycache__/
 **/__pycache__/
 .ruff_cache/

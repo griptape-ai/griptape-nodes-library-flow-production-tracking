@@ -1,3 +1,7 @@
 [default.extend-words]
-# Typo inside binary-encoded template data; cannot be changed without regenerating the binary
-thumbnal = "thumbnal"
+# Flow Production Tracking field codes: Note.addressings_to, Note.addressings_cc
+addressings = "addressings"
+
+[files]
+# Written by the engine (make build-workflows): hashes and encoded values, not prose
+extend-exclude = ["flow_production_tracking/workflows/*.py"]
