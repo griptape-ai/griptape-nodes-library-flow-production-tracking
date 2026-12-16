@@ -76,13 +76,18 @@ def local_path(value: Any) -> Path:
 
 
 def source_key(value: Any, path: Path) -> str:
-    """What re-run memory fingerprints for a wired-in file. A local path stays the path; a URL, artifact or bytes
-    (fetched into a fresh temp dir each run by `local_path`) is its content hash, so a re-run matches."""
+    """What re-run memory fingerprints for a wired-in file, so a re-run matches only when the file is unchanged.
+
+    A local path is the path with its size and modification time: a new render written over the same file uploads
+    again, without reading a multi-gigabyte movie on every run (the rule make and rsync use). A URL, artifact or bytes
+    (fetched into a fresh temp dir each run by `local_path`) is its content hash.
+    """
     location = location_of(value)
     if location.startswith("file://"):
         location = location[7:]
     if location and Path(location).expanduser() == path:
-        return str(path)
+        stat = path.stat()
+        return f"{path}|{stat.st_size}|{stat.st_mtime_ns}"
     digest = hashlib.sha256()
     with path.open("rb") as handle:
         for chunk in iter(lambda: handle.read(1 << 20), b""):

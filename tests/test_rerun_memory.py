@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -54,6 +56,22 @@ def test_bytes_upload_is_not_written_again_on_a_rerun(fake: FakeShotgun, handle:
     assert fake.count("upload") == 1
     assert text.startswith("Already made")
     node.set_parameter_value("file", BytesArtifact(b"other frame", "frame.png"))
+    node.execute()
+    assert fake.count("upload") == 2
+
+
+def test_a_local_file_rewritten_at_the_same_path_uploads_again(fake: FakeShotgun, handle: dict, tmp_path: Path) -> None:
+    version = fake.add("Version", code="v1", project=DEMO)
+    movie = tmp_path / "comp.mov"
+    movie.write_bytes(b"first render")
+    node = wired(FlowFiles(name="Flow Files"), handle, entity=version, run="execute")
+    node.set_parameter_value("file", str(movie))
+    node.execute()
+    variant, text = node.execute()
+    assert fake.count("upload") == 1
+    assert text.startswith("Already made")
+    movie.write_bytes(b"second, longer render")
+    os.utime(movie, ns=(movie.stat().st_atime_ns, movie.stat().st_mtime_ns + 1_000_000_000))
     node.execute()
     assert fake.count("upload") == 2
 
